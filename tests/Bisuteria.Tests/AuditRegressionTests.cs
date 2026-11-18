@@ -202,7 +202,7 @@ public partial class AuditTests
             ["PaymentMethod"] = "CashOnDelivery", ["DeliveryMethod"] = "Shipping"
         };
         var responses = await Task.WhenAll(client.PostAsync("/Checkout", new FormUrlEncodedContent(fields)), client.PostAsync("/Checkout", new FormUrlEncodedContent(fields)));
-        Assert.All(responses, r => Assert.True(r.StatusCode is HttpStatusCode.Redirect or HttpStatusCode.BadRequest));
+        Assert.All(responses, r => Assert.Equal(HttpStatusCode.Redirect, r.StatusCode));
         using var scope = f.Services.CreateScope();
         Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<AppDbContext>().Orders.CountAsync(o => o.CheckoutToken == Guid.Parse(token)));
     }

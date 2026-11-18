@@ -91,7 +91,10 @@ public class CheckoutController : Controller
         var availablePayments = await GetAvailablePaymentsAsync(ct);
         ViewBag.AvailablePayments = availablePayments;
         if (!model.CheckoutToken.HasValue || !Guid.TryParse(HttpContext.Session.GetString(TokenKey), out var expected) || expected != model.CheckoutToken)
-            return BadRequest("La sesión de compra expiró. Recarga el formulario.");
+        {
+            TempData["Error"] = "Este formulario de compra ya no está vigente o la solicitud ya fue registrada. Revisa tu carrito antes de continuar.";
+            return RedirectToAction(nameof(CartController.Index), "Cart");
+        }
         var cart = await _cart.GetCartAsync(ct);
         model.Cart = cart;
         model.DeliverySector = Bisuteria.Application.Validators.DeliverySectorRules.Clean(model.DeliverySector);
@@ -166,14 +169,17 @@ public class CheckoutController : Controller
         ViewBag.PaymentProofs = paymentProofs;
         ViewBag.CanUploadPaymentProof = order.PaymentMethod == PaymentMethod.BankTransfer && !order.ShippingToConfirm &&
             order.PaymentStatus == PaymentStatus.Pending && order.Status != OrderStatus.Cancelled && paymentProofs.Count < 3;
-        ViewBag.BankDetails = new Dictionary<string, string>
+        if (order.PaymentMethod == PaymentMethod.BankTransfer)
         {
-            ["BankName"] = await _settings.GetAsync("BankName", "", ct) ?? "",
-            ["BankAccountType"] = await _settings.GetAsync("BankAccountType", "", ct) ?? "",
-            ["BankAccountNumber"] = await _settings.GetAsync("BankAccountNumber", "", ct) ?? "",
-            ["BankAccountHolder"] = await _settings.GetAsync("BankAccountHolder", "", ct) ?? "",
-            ["BankAccountId"] = await _settings.GetAsync("BankAccountId", "", ct) ?? ""
-        };
+            ViewBag.BankDetails = new Dictionary<string, string>
+            {
+                ["BankName"] = await _settings.GetAsync("BankName", "", ct) ?? "",
+                ["BankAccountType"] = await _settings.GetAsync("BankAccountType", "", ct) ?? "",
+                ["BankAccountNumber"] = await _settings.GetAsync("BankAccountNumber", "", ct) ?? "",
+                ["BankAccountHolder"] = await _settings.GetAsync("BankAccountHolder", "", ct) ?? "",
+                ["BankAccountId"] = await _settings.GetAsync("BankAccountId", "", ct) ?? ""
+            };
+        }
 
         var whatsApp = await _settings.GetAsync("WhatsApp", "", ct);
         ViewBag.WhatsAppUrl = _orderNotificationChannel.CreateWhatsAppUrl(order, whatsApp);

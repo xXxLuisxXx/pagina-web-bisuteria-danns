@@ -167,7 +167,8 @@ public partial class AuditTests
             Assert.Contains("CUENTA-DE-PRUEBA", client.TextBody);
             Assert.Contains("https://localhost/Checkout/Confirmation?", client.TextBody);
             var store = await db.Set<EmailOutbox>().SingleAsync(x => x.Recipient == values["ContactEmail"] && x.Subject.Contains("Compra pendiente de aprobación"));
-            Assert.Contains("Acción requerida: revisa y aprueba esta compra", store.TextBody);
+            Assert.Contains("Acción requerida: revisa esta solicitud y confirma el abono inicial del 50%.", store.TextBody);
+            Assert.Contains("No inicies la preparación hasta que el abono esté registrado.", store.TextBody);
             Assert.Contains(checkout.CustomerName, store.TextBody);
             Assert.Contains(checkout.AddressLine1, store.TextBody);
             Assert.Contains(checkout.CustomerPhone, store.TextBody);

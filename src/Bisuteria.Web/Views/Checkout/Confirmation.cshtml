@@ -63,7 +63,7 @@
                 {
                     var deposit = Bisuteria.Application.Services.Pricing.CalculateDeposit(Model.Total);
                     <p class="mb-1">@(Model.PaymentStatus == PaymentStatus.PartiallyPaid ? "Abono recibido (50%):" : Model.PaymentStatus == PaymentStatus.Paid ? "Abono inicial (50%):" : "Abono inicial requerido (50%):") <strong>@deposit.ToString("C")</strong></p>
-                    <p class="mb-0">Saldo pendiente: <strong>@Math.Max(0m, Model.Total - deposit).ToString("C")</strong></p>
+                    <p class="mb-0">Saldo pendiente: <strong>@(Model.PaymentStatus == PaymentStatus.Paid ? 0m.ToString("C") : Math.Max(0m, Model.Total - deposit).ToString("C"))</strong></p>
                 }
             </div>
 
