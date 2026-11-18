@@ -263,11 +263,13 @@ public partial class AuditTests
         Assert.NotNull(user);
         using var developer = await f.Login("Developer");
         var list = await developer.GetAsync("/Admin/Users");
+        Assert.True(list.Headers.CacheControl?.NoStore);
         var html = await list.Content.ReadAsStringAsync();
         Assert.DoesNotContain(user!.Email!, html);
         Assert.Contains("***@example.test", html);
         var revealed = await AuditFactory.Post(developer, "/Admin/Users/Reveal", new() { ["id"] = user.Id }, "/Admin/Users");
         Assert.Equal(HttpStatusCode.OK, revealed.StatusCode);
+        Assert.True(revealed.Headers.CacheControl?.NoStore);
         Assert.Contains(user.Email!, await revealed.Content.ReadAsStringAsync());
 
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();

@@ -7,6 +7,8 @@ public sealed class PaymentProofStorage : IPaymentProofStorage
 {
     private const int MaxBytes = 5 * 1024 * 1024;
     private const ulong MaxPixels = 40_000_000;
+    private static readonly HashSet<string> UnsupportedPdfNames = new(StringComparer.OrdinalIgnoreCase)
+    { "JavaScript", "JS", "EmbeddedFile", "Launch", "OpenAction", "RichMedia", "AA", "XFA", "ObjStm", "Encrypt" };
     private readonly string _directory;
 
     public PaymentProofStorage(IWebHostEnvironment environment, IConfiguration configuration)
@@ -68,7 +70,7 @@ public sealed class PaymentProofStorage : IPaymentProofStorage
         }
         else
         {
-            throw new Bisuteria.Application.Services.BusinessRuleException("Usa una imagen JPG, PNG o WebP válida, o un PDF sin contenido activo.");
+            throw new Bisuteria.Application.Services.BusinessRuleException("Usa una imagen JPG, PNG o WebP válida, o un PDF sin cifrado, objetos comprimidos ni contenido activo. Si el PDF no se admite, envía una imagen del comprobante.");
         }
 
         Directory.CreateDirectory(_directory);
@@ -121,7 +123,16 @@ public sealed class PaymentProofStorage : IPaymentProofStorage
         var content = System.Text.Encoding.Latin1.GetString(data);
         var tail = content[^Math.Min(content.Length, 1024)..];
         if (!tail.Contains("%%EOF", StringComparison.Ordinal)) return false;
-        return !System.Text.RegularExpressions.Regex.IsMatch(content,
-            @"/(?:JavaScript|JS|EmbeddedFile|Launch|OpenAction|RichMedia|AA|XFA)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        // Los nombres PDF admiten escapes #hh: /J#53 equivale a /JS.
+        // Sin un analizador PDF no podemos inspeccionar objetos comprimidos o cifrados;
+        // se rechazan conservadoramente y el cliente puede enviar una imagen del comprobante.
+        var names = System.Text.RegularExpressions.Regex.Matches(content, @"/[^\s\x00<>\[\](){}/%]+");
+        foreach (System.Text.RegularExpressions.Match name in names)
+        {
+            var decoded = System.Text.RegularExpressions.Regex.Replace(name.Value[1..], @"#([0-9a-fA-F]{2})",
+                match => ((char)Convert.ToByte(match.Groups[1].Value, 16)).ToString());
+            if (UnsupportedPdfNames.Contains(decoded)) return false;
+        }
+        return true;
     }
 }
