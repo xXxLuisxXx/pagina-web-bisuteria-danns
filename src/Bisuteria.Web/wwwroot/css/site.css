@@ -1737,7 +1737,7 @@ a:hover {
 
 .checkout-deposit {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: .3rem 1rem;
     align-items: center;
     padding: 1rem;
@@ -1749,6 +1749,21 @@ a:hover {
 
 .checkout-deposit .small {
     grid-column: 1 / -1;
+}
+
+.checkout-summary details > .d-flex {
+    gap: .75rem;
+}
+
+.checkout-summary details > .d-flex > strong {
+    min-width: 0;
+    text-align: end;
+}
+
+.checkout-summary details > .d-flex > span:first-child {
+    flex-shrink: 0;
+    max-width: 70%;
+    overflow-wrap: anywhere;
 }
 
 .payment-option--checkout {
@@ -1775,6 +1790,7 @@ a:hover {
 @media (max-width: 575.98px) {
     .checkout-summary { padding: 1rem; }
     .checkout-summary .checkout-thumb { flex-basis: 3.75rem; width: 3.75rem; height: 3.75rem; }
+    .checkout-deposit { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 380px) {

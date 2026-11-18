@@ -68,6 +68,12 @@ async function inspect(context, name, route, allowedStatus = 200) {
       const response = await page.goto(new URL(route, base).href, { waitUntil: 'domcontentloaded', timeout: 45000 });
       const htmlSource = await response.text().catch(() => '');
       await settle(page);
+      // Inspeccionar los artículos también en móvil, donde el resumen inicia plegado.
+      const orderDetails = page.locator('#checkoutOrderDetails');
+      if (await orderDetails.count()) {
+        await orderDetails.evaluate(element => { element.open = true; });
+        await settle(page);
+      }
       const metrics = await page.evaluate(() => {
         const visible = element => {
           const box = element.getBoundingClientRect();
@@ -95,13 +101,20 @@ async function inspect(context, name, route, allowedStatus = 200) {
         return {
           viewport: innerWidth, actualPath: location.pathname, scrollWidth: document.documentElement.scrollWidth,
           checkoutLineCount: document.querySelectorAll('.checkout-line').length,
+          checkoutPaymentLayoutIssues: [...document.querySelectorAll('.checkout-deposit > span:first-child')].filter(label => {
+            const box = label.getBoundingClientRect();
+            const lineHeight = parseFloat(getComputedStyle(label).lineHeight);
+            return box.width < 100 || box.height > lineHeight * 4;
+          }).map(describe),
           checkoutLayoutIssues: [...document.querySelectorAll('.checkout-line')].flatMap(line => {
             const container = line.getBoundingClientRect();
             const children = ['.checkout-thumb', '.checkout-line__content', '.checkout-line__price']
               .map(selector => line.querySelector(selector)).filter(Boolean);
             return children.filter(child => {
               const box = child.getBoundingClientRect();
-              return box.left < container.left - 1 || box.right > container.right + 1;
+              const card = line.closest('.checkout-summary')?.getBoundingClientRect() || container;
+              return box.width <= 0 || box.height <= 0 || box.left < container.left - 1 || box.right > container.right + 1
+                || box.left < card.left - 1 || box.right > card.right + 1;
             }).map(child => ({ lineWidth: Math.round(container.width), target: child.className }));
           }),
           brokenImages: [...document.images].filter(image => !image.complete || image.naturalWidth === 0).map(image => new URL(image.src).pathname),
@@ -131,7 +144,7 @@ async function inspect(context, name, route, allowedStatus = 200) {
       report.pages.push(record);
       await page.screenshot({ path: path.join(directory, `${name}-${width}.png`), fullPage: true, animations: 'disabled' });
       const requiresCheckoutLine = ['checkout', 'confirmation', 'order-details'].includes(name);
-      if (record.status !== allowedStatus || record.scrollWidth > width + 1 || record.checkoutLayoutIssues.length || (requiresCheckoutLine && record.checkoutLineCount === 0) || record.brokenImages.length || record.errors.length || record.loaderVisible)
+      if (record.status !== allowedStatus || record.scrollWidth > width + 1 || record.checkoutLayoutIssues.length || record.checkoutPaymentLayoutIssues.length || (requiresCheckoutLine && record.checkoutLineCount === 0) || record.brokenImages.length || record.errors.length || record.loaderVisible)
         report.failures.push({ name, width, reason: 'HTTP, desborde, imagen, JavaScript/CSP o loader; ver detalle de página.' });
       if (['checkout', 'confirmation', 'order-details'].includes(name)) {
         const priorTheme = await page.locator('html').getAttribute('data-bs-theme');
@@ -204,7 +217,7 @@ async function main() {
         const validation = await page.locator('[data-valmsg-summary="true"], .validation-summary-errors, .text-danger').allTextContents();
         throw new Error(`Checkout no confirmó el pedido. URL: ${new URL(page.url()).pathname}; validación: ${clean(validation.join(' | ').trim() || 'sin mensaje visible')}`);
       }
-      assert.ok((await page.locator('h1').innerText()).includes('Gracias'));
+      assert.equal(await page.locator('h1').innerText(), 'Solicitud recibida');
       const orderUrl = new URL(page.url());
       guestOrderRoute = orderUrl.pathname + orderUrl.search;
       orderNumber = orderUrl.searchParams.get('orderNumber');
@@ -246,7 +259,11 @@ async function main() {
       await page.getByRole('button', { name: destination.pending ? 'Enviar pedido para cotización' : 'Confirmar pedido' }).click();
       await page.waitForURL('**/Checkout/Confirmation**', { timeout: 10000 });
       const content = await page.locator('body').innerText();
-      assert.match(content, destination.pending ? /pendiente de confirmar|confirme el recargo/ : /Gracias/);
+      assert.match(content, /Solicitud recibida/);
+      if (destination.pending) {
+        assert.match(content, /Total parcial, falta confirmar el envío:/);
+        assert.match(content, /Abono inicial del 50%: se calcula al confirmar el envío\./);
+      }
       await page.close();
     });
 
