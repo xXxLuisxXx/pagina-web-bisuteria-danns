@@ -57,7 +57,8 @@ public sealed class AuditFactory : WebApplicationFactory<Program>, IAsyncLifetim
         builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string,string?>
         {
             ["Database:Initialize"] = "false",
-            ["EmailOutbox:AutoProcess"] = ProcessEmail.ToString(),
+            // El worker no debe consultar tablas antes de migrar y completar los datos ficticios.
+            ["EmailOutbox:AutoProcess"] = "false",
             ["ConnectionStrings:DefaultConnection"] = TestConnection,
             ["PaymentProofs:StoragePath"] = ProofStoragePath,
             ["PublicBaseUrl"] = "https://localhost",
@@ -119,6 +120,7 @@ public sealed class AuditFactory : WebApplicationFactory<Program>, IAsyncLifetim
         await db.SaveChangesAsync();
         var zone = await db.DeliveryZones.SingleAsync(item => item.City == "Manta" && item.RequiresConfirmation);
         ProductId=product.Id; HiddenProductId=hidden.Id; CategoryId=category.Id; DeliveryZoneId=zone.Id;
+        scope.ServiceProvider.GetRequiredService<IConfiguration>()["EmailOutbox:AutoProcess"] = ProcessEmail.ToString();
     }
     async Task IAsyncLifetime.DisposeAsync()
     {

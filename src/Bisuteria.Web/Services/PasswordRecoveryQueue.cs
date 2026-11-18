@@ -101,7 +101,13 @@ public sealed class PasswordRecoveryQueue(IServiceScopeFactory scopes, IConfigur
                 await Task.Delay(environment.IsEnvironment("Testing") ? 100 : 5000, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
-            catch (Exception) { logger.LogWarning("Cola de correo no disponible; se reintentará sin detener la aplicación."); }
+            catch (Exception)
+            {
+                logger.LogWarning("Cola de correo no disponible; se reintentará sin detener la aplicación.");
+                // Una caída de SQL también necesita pausa: evita un ciclo continuo de consultas y avisos.
+                try { await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken); }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+            }
         }
     }
 }
