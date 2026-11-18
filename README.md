@@ -4,7 +4,7 @@ Tienda ASP.NET Core MVC en .NET 10: catálogo público, personalización, carrit
 
 ## Requisitos
 
-- .NET SDK 10 (verificado en esta revisión con 10.0.402).
+- .NET SDK 10 (verificado en esta revisión con 10.0.404).
 - SQL Server accesible; las pruebas aceptan `BISUTERIA_TEST_CONNECTION` y crean su propia base temporal.
 - HTTPS para cookies de autenticación y carrito.
 - Node.js y Edge/Playwright solo para las comprobaciones visuales.
@@ -22,6 +22,8 @@ dotnet run --project src/Bisuteria.Web --launch-profile https
 ```
 
 Abre `https://localhost:7083`. La configuración incluida usa `localhost`, base `BisuteriaDb` y autenticación integrada. `TrustServerCertificate=True` es para desarrollo; en despliegue configura un certificado SQL válido, el dominio público y `AllowedHosts` restringido.
+
+`appsettings.json` y `appsettings.Development.json` se versionan como configuración base sin secretos ni datos del negocio. `.gitignore` excluye los archivos locales y `secrets.json`; usa user-secrets o variables de entorno para valores privados. `AllowedHosts="*"` es exclusivamente para desarrollo: en producción define los nombres de host permitidos.
 
 **Antes del primer arranque en desarrollo**, revisa la conexión: por defecto se aplican las migraciones y se insertan roles/configuración inicial. Para impedir esa inicialización usa `$env:Database__Initialize = "false"`; en ese caso la base ya debe estar preparada. En producción, aplica migraciones como artefacto controlado y luego deja `Database__Initialize=true` para el seed; el proceso web nunca aplica migraciones automáticamente.
 
@@ -118,6 +120,12 @@ Remove-Item Env:BROWSER_AUDIT, Env:BROWSER_AUDIT_PHASE
 
 La medición final usa `BROWSER_AUDIT_PHASE="after"`. Playwright recorre las rutas reales en 360, 768 y 1366 px, ejecuta axe, prueba flujos con datos ficticios y genera Lighthouse móvil; guarda capturas y JSON/HTML de Lighthouse en `audit/browser/before` y `audit/browser/after`. La fixture confirma que utiliza `BisuteriaAudit_<GUID>` y elimina esa base temporal. La prueba se omite en la suite normal salvo que `BROWSER_AUDIT=1`. axe y Lighthouse aportan diagnóstico, no certificación WCAG ni garantía de rendimiento en producción.
 
+## Revisión local de noviembre de 2026
+
+La revisión de checkout, concurrencia, consultas de pedidos y comprobantes se documenta en [el informe del 17 y 18 de noviembre](docs/revision-integral-2026-11-17.md), con resultados y límites de verificación. Los informes de octubre conservan sus cifras históricas.
+
+Cierre local del 18 de noviembre: compilación Release sin advertencias ni errores, 303 pruebas aprobadas sin fallidas ni omitidas, incluida la auditoría de navegador. Sus nueve flujos pasaron sin fallos estructurales ni violaciones axe. Lighthouse móvil midió 73 en rendimiento y 100 en accesibilidad, buenas prácticas y SEO. Todas las pruebas utilizaron bases temporales; SMTP real, pagos bancarios y despliegue siguen siendo comprobaciones externas.
+
 ## Estado de la revisión integral (22 de octubre de 2026)
 
 El historial de revisiones anteriores conserva resultados de las ramas en que se generó. La matriz de permisos y el modelo de invitaciones están en [la documentación de roles y cuentas](docs/fase-2-3-roles-y-cuentas.md) y [la matriz de permisos](docs/matriz-permisos.md). Los resultados de la revisión de cobertura, avisos y cambios de octubre 22 están en [el informe de fases actual](docs/revision-fases-negocio-2026-10-22.md). [El informe integral anterior](docs/revision-integral-final.md) describe otra rama y fecha; no representa esta revisión.
@@ -136,7 +144,7 @@ En PowerShell, establece `$env:BISUTERIA_TEST_CONNECTION` con la conexión de un
 
 Producción requiere `AllowedHosts`, `PublicBaseUrl` HTTPS, `DataProtection:KeysPath` persistente con permisos restringidos, `Database:ApplyMigrations=false` y `Session:Provider=SqlServer`. Configura `ReverseProxy:KnownProxies:0` solo para un proxy confiable. Después de aplicar un script de migración revisado, deja `Database:Initialize=true` para seed de roles/configuración y la cuenta inicial. Confirmación de correo: `Identity:RequireConfirmedEmail=true`, tras comprobar SMTP. `/health` devuelve disponibilidad de SQL sin detalles internos. JSON logging se configura con `Logging:LogLevel`.
 
-El carrito está en memoria y requiere almacenamiento compartido para varias instancias. El correo usa EmailOutbox persistente en SQL con reservas y reintentos; consulta [operación de correo](docs/ampliacion-fase5-correo.md). Consulta los informes `docs/fase-*.md` para resultados concretos; no constituyen una certificación de producción.
+En desarrollo el carrito utiliza memoria; en producción se exige la sesión SQL descrita arriba. El correo usa EmailOutbox persistente en SQL con reservas y reintentos; consulta [operación de correo](docs/ampliacion-fase5-correo.md). Consulta los informes `docs/fase-*.md` para resultados concretos; no constituyen una certificación de producción.
 
 ## Panel y seguridad
 
