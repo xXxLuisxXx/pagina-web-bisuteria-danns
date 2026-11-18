@@ -58,6 +58,29 @@ public class SettingService : ISettingService
         await _unitOfWork.SaveChangesAsync(ct);
     }
 
+    public async Task SetManyAsync(IEnumerable<(string Key, string? Value, string? Group)> values, CancellationToken ct = default)
+    {
+        var updates = values.OrderBy(value => value.Key, StringComparer.Ordinal).ToArray();
+        _cache = null;
+        await _unitOfWork.InTransactionAsync(async () =>
+        {
+            var repo = _unitOfWork.Repository<SiteSetting>();
+            foreach (var update in updates)
+            {
+                var setting = await repo.FirstOrDefaultAsync(setting => setting.Key == update.Key, ct);
+                if (setting is null)
+                    await repo.AddAsync(new SiteSetting { Key = update.Key, Value = update.Value, Group = update.Group }, ct);
+                else
+                {
+                    setting.Value = update.Value;
+                    if (update.Group is not null) setting.Group = update.Group;
+                }
+            }
+            await _unitOfWork.SaveChangesAsync(ct);
+            return true;
+        }, ct);
+    }
+
     public async Task<decimal> GetShippingCostAsync(CancellationToken ct = default)
     {
         var value = await GetAsync(ShippingKey, null, ct);

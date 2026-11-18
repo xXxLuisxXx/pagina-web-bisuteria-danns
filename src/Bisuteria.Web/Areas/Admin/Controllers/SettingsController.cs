@@ -56,11 +56,13 @@ public class SettingsController : AdminBaseController
                     ModelState.AddModelError($"values[{kv.Key}]", "Revisa el formato, importe o longitud de este campo.");
                 }
             }
-            if (values.TryGetValue("PaymentBankTransferEnabled", out var transferEnabled) &&
-                bool.TryParse(transferEnabled, out var isTransferEnabled) && isTransferEnabled)
+            string? EffectiveValue(string key) => values.TryGetValue(key, out var postedValue)
+                ? postedValue : existing.GetValueOrDefault(key);
+
+            if (bool.TryParse(EffectiveValue("PaymentBankTransferEnabled"), out var isTransferEnabled) && isTransferEnabled)
             {
                 foreach (var key in new[] { "BankName", "BankAccountType", "BankAccountNumber", "BankAccountHolder" })
-                    if (string.IsNullOrWhiteSpace(values.GetValueOrDefault(key)) && string.IsNullOrWhiteSpace(existing.GetValueOrDefault(key)))
+                    if (string.IsNullOrWhiteSpace(EffectiveValue(key)))
                         ModelState.AddModelError($"values[{key}]", "Completa este dato antes de habilitar la transferencia.");
             }
             if (!ModelState.IsValid)
@@ -70,6 +72,7 @@ public class SettingsController : AdminBaseController
                 ViewData["Title"] = "Configuración";
                 return View("Index", existing);
             }
+            var updates = new List<(string Key, string? Value, string? Group)>();
             foreach (var kv in values)
             {
                 var group = kv.Key switch
@@ -83,9 +86,10 @@ public class SettingsController : AdminBaseController
                     "ReturnsPolicyText" or "PrivacyPolicyText" or "TermsAndConditionsText" => "Políticas",
                     _ => "General"
                 };
-                await _settings.SetAsync(kv.Key, kv.Value, group, ct);
+                updates.Add((kv.Key, kv.Value, group));
             }
-            await _settings.SetAsync("FreeShippingThresholdEnabled", "false", "Compras", ct);
+            updates.Add(("FreeShippingThresholdEnabled", "false", "Compras"));
+            await _settings.SetManyAsync(updates, ct);
         }
 
         TempData["Success"] = "Configuración guardada.";

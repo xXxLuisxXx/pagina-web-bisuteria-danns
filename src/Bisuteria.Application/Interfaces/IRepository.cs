@@ -8,7 +8,8 @@ namespace Bisuteria.Application.Interfaces;
 /// </summary>
 public interface IRepository<T> where T : BaseEntity
 {
-    IQueryable<T> Query();
+    /// <summary>Permite separar consultas con varias colecciones sin acoplar Application al proveedor relacional.</summary>
+    IQueryable<T> Query(bool splitQuery = false);
 
     Task<T?> GetByIdAsync(int id, CancellationToken cancellationToken = default);
 

@@ -47,6 +47,8 @@ public sealed class StaffInvitationController(
         var strategy = db.Database.CreateExecutionStrategy();
         return await strategy.ExecuteAsync(async () =>
         {
+            // Un intento abortado puede haber dejado usuarios, roles o avisos como guardados en memoria.
+            db.ChangeTracker.Clear();
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             var tokenHash = HashToken(model.Token);
             var claimed = await db.StaffInvitations.Where(x => x.TokenHash == tokenHash && x.AcceptedAtUtc == null &&

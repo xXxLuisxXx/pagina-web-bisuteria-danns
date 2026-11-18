@@ -64,7 +64,7 @@ public class OrderService : IOrderService
         // Leer y recalcular dentro de la misma transacción que reserva el inventario.
         var ids = cart.Items.Select(i => i.ProductId).Distinct().ToList();
         var products = await productRepo.Query().Include(p => p.Category).Include(p => p.Images)
-            .Where(p => ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
+            .Where(p => ids.Contains(p.Id)).OrderBy(p => p.Id).ToDictionaryAsync(p => p.Id, ct);
         foreach (var group in cart.Items.GroupBy(i => i.ProductId))
         {
             if (!products.TryGetValue(group.Key, out var product) || !product.IsActive || product.Category?.IsActive != true)
@@ -290,7 +290,7 @@ public class OrderService : IOrderService
     private async Task<bool> UpdateStatusCoreAsync(int orderId, OrderStatus status, string? adminNotes = null, CancellationToken ct = default)
     {
         var repo = _unitOfWork.Repository<Order>();
-        var order = await repo.Query().Include(o => o.Items).Include(o => o.Payments).FirstOrDefaultAsync(o => o.Id == orderId, ct);
+        var order = await repo.Query(splitQuery: true).Include(o => o.Items).Include(o => o.Payments).FirstOrDefaultAsync(o => o.Id == orderId, ct);
         if (order is null)
             return false;
 
@@ -329,7 +329,7 @@ public class OrderService : IOrderService
     private async Task<bool> UpdatePaymentStatusCoreAsync(int orderId, PaymentStatus status, CancellationToken ct = default)
     {
         var repo = _unitOfWork.Repository<Order>();
-        var order = await repo.Query().Include(o => o.Items).Include(o => o.Payments).FirstOrDefaultAsync(o => o.Id == orderId, ct);
+        var order = await repo.Query(splitQuery: true).Include(o => o.Items).Include(o => o.Payments).FirstOrDefaultAsync(o => o.Id == orderId, ct);
         if (order is null)
             return false;
 
@@ -376,7 +376,7 @@ public class OrderService : IOrderService
         {
             if (shippingCost is < 0 or > 10000 || decimal.Round(shippingCost, 2) != shippingCost ||
                 string.IsNullOrWhiteSpace(actorId) || actorRole is not (StoreRoles.Owner or StoreRoles.Developer or StoreRoles.LegacyAdmin)) return false;
-            var order = await _unitOfWork.Repository<Order>().Query().Include(o => o.Payments).Include(o => o.PaymentProofs)
+            var order = await _unitOfWork.Repository<Order>().Query(splitQuery: true).Include(o => o.Payments).Include(o => o.PaymentProofs)
                 .FirstOrDefaultAsync(o => o.Id == orderId, ct);
             if (order is null || order.DeliveryMethod == DeliveryMethod.Pickup || order.PaymentStatus is PaymentStatus.PartiallyPaid or PaymentStatus.Paid or PaymentStatus.Refunded ||
                 order.Status is OrderStatus.Cancelled or OrderStatus.Delivered ||
@@ -429,7 +429,7 @@ public class OrderService : IOrderService
         => await _unitOfWork.Repository<Order>().CountAsync(o => o.Status == status, ct);
 
     private IQueryable<Order> LoadOrderQuery()
-        => _unitOfWork.Repository<Order>().Query()
+        => _unitOfWork.Repository<Order>().Query(splitQuery: true)
             .Include(o => o.Items)
             .ThenInclude(i => i.Customization)
             .Include(o => o.Payments);
@@ -439,7 +439,7 @@ public class OrderService : IOrderService
         var productRepo = _unitOfWork.Repository<Product>();
         var stockRepo = _unitOfWork.Repository<StockMovement>();
 
-        foreach (var item in order.Items)
+        foreach (var item in order.Items.OrderBy(item => item.ProductId).ThenBy(item => item.Id))
         {
             if (!item.ProductId.HasValue)
                 continue;

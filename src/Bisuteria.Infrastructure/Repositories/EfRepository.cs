@@ -20,7 +20,7 @@ public class EfRepository<T> : IRepository<T> where T : BaseEntity
         Set = context.Set<T>();
     }
 
-    public IQueryable<T> Query() => Set.AsQueryable();
+    public IQueryable<T> Query(bool splitQuery = false) => splitQuery ? Set.AsSplitQuery() : Set.AsQueryable();
 
     public Task<T?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
         => Set.FirstOrDefaultAsync(e => e.Id == id, cancellationToken);

@@ -14,6 +14,9 @@ public interface ISettingService
     /// <summary>Establece el valor de una clave (inserta o actualiza).</summary>
     Task SetAsync(string key, string? value, string? group = null, CancellationToken cancellationToken = default);
 
+    /// <summary>Guarda un formulario completo de forma atómica y con orden estable de claves.</summary>
+    Task SetManyAsync(IEnumerable<(string Key, string? Value, string? Group)> values, CancellationToken cancellationToken = default);
+
     /// <summary>Obtiene el costo de envío configurado.</summary>
     Task<decimal> GetShippingCostAsync(CancellationToken cancellationToken = default);
 
