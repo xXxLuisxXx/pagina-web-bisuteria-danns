@@ -16,6 +16,6 @@
     @if (TempData["Success"] is string success) { <div class="alert alert-success">@success</div> }
     @RenderBody()
     <script nonce="@Context.Items["CspNonce"]" src="~/js/site.js" asp-append-version="true"></script>
-    <script nonce="@Context.Items["CspNonce"]" src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
+    <script nonce="@Context.Items["CspNonce"]" src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js" asp-append-version="true"></script>
 </body>
 </html>

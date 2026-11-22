@@ -120,6 +120,8 @@ Remove-Item Env:BROWSER_AUDIT, Env:BROWSER_AUDIT_PHASE
 
 La medición final usa `BROWSER_AUDIT_PHASE="after"`. Playwright recorre las rutas reales en 360, 768 y 1366 px, ejecuta axe, prueba flujos con datos ficticios y genera Lighthouse móvil; guarda capturas y JSON/HTML de Lighthouse en `audit/browser/before` y `audit/browser/after`. La fixture confirma que utiliza `BisuteriaAudit_<GUID>` y elimina esa base temporal. La prueba se omite en la suite normal salvo que `BROWSER_AUDIT=1`. axe y Lighthouse aportan diagnóstico, no certificación WCAG ni garantía de rendimiento en producción.
 
+Las vistas usan una hoja compacta de Bootstrap Icons para reducir CSS sin dependencias de ejecución. Si agregas o quitas iconos del código, regénérala con `node tests/visual/generate-icons-css.cjs`; una prueba de estructura avisa si falta alguna clase.
+
 ## Revisión local de noviembre de 2026
 
 La revisión de checkout, concurrencia, consultas de pedidos y comprobantes se documenta en [el informe del 17 y 18 de noviembre](docs/revision-integral-2026-11-17.md), con resultados y límites de verificación. Los informes de octubre conservan sus cifras históricas.

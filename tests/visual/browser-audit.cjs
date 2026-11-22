@@ -100,6 +100,15 @@ async function inspect(context, name, route, allowedStatus = 200) {
         }
         return {
           viewport: innerWidth, actualPath: location.pathname, scrollWidth: document.documentElement.scrollWidth,
+          productNameOverflow: [...document.querySelectorAll('.product-card h3')].flatMap(heading => {
+            const text = document.createRange();
+            text.selectNodeContents(heading);
+            const textBox = text.getBoundingClientRect();
+            const headingBox = heading.getBoundingClientRect();
+            return textBox.left < headingBox.left - 1 || textBox.right > headingBox.right + 1
+              ? [{ text: heading.innerText.slice(0, 70), textRight: Math.round(textBox.right), boxRight: Math.round(headingBox.right) }]
+              : [];
+          }),
           checkoutLineCount: document.querySelectorAll('.checkout-line').length,
           checkoutPaymentLayoutIssues: [...document.querySelectorAll('.checkout-deposit > span:first-child')].filter(label => {
             const box = label.getBoundingClientRect();
@@ -144,7 +153,7 @@ async function inspect(context, name, route, allowedStatus = 200) {
       report.pages.push(record);
       await page.screenshot({ path: path.join(directory, `${name}-${width}.png`), fullPage: true, animations: 'disabled' });
       const requiresCheckoutLine = ['checkout', 'confirmation', 'order-details'].includes(name);
-      if (record.status !== allowedStatus || record.scrollWidth > width + 1 || record.checkoutLayoutIssues.length || record.checkoutPaymentLayoutIssues.length || (requiresCheckoutLine && record.checkoutLineCount === 0) || record.brokenImages.length || record.errors.length || record.loaderVisible)
+      if (record.status !== allowedStatus || record.scrollWidth > width + 1 || record.productNameOverflow.length || record.checkoutLayoutIssues.length || record.checkoutPaymentLayoutIssues.length || (requiresCheckoutLine && record.checkoutLineCount === 0) || record.brokenImages.length || record.errors.length || record.loaderVisible)
         report.failures.push({ name, width, reason: 'HTTP, desborde, imagen, JavaScript/CSP o loader; ver detalle de página.' });
       if (['checkout', 'confirmation', 'order-details'].includes(name)) {
         const priorTheme = await page.locator('html').getAttribute('data-bs-theme');
@@ -171,6 +180,51 @@ async function inspect(context, name, route, allowedStatus = 200) {
   finally { await page.close(); }
 }
 
+async function inspectCriticalHome(context) {
+  const page = await context.newPage();
+  try {
+    await page.route('**/*', route => route.request().resourceType() === 'stylesheet' ? route.abort() : route.continue());
+    for (const width of report.viewportSizes) {
+      await page.setViewportSize({ width, height: 900 });
+      const response = await page.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 45000 });
+      const metrics = await page.evaluate(() => {
+        const hero = document.querySelector('.hero');
+        const logo = document.querySelector('.hero-monogram');
+        const navCollapse = document.querySelector('.navbar-collapse');
+        const toggler = document.querySelector('.navbar-toggler');
+        const links = ['bootstrapStyles', 'storefrontIconsStyles', 'siteStyles'].map(id => document.getElementById(id));
+        return {
+          scrollWidth: document.documentElement.scrollWidth,
+          bodyBackground: getComputedStyle(document.body).backgroundColor,
+          heroBackground: getComputedStyle(hero).backgroundImage,
+          firstFoldOverflow: [...document.querySelectorAll('.main-navbar,.hero')].filter(element => {
+            const box = element.getBoundingClientRect();
+            return box.left < -1 || box.right > innerWidth + 1;
+          }).length,
+          titleFontSize: getComputedStyle(document.querySelector('.hero h1')).fontSize,
+          heroLogoWidth: Math.round(logo.getBoundingClientRect().width),
+          navPosition: getComputedStyle(document.querySelector('.main-navbar')).position,
+          navCollapseDisplay: getComputedStyle(navCollapse).display,
+          togglerDisplay: getComputedStyle(toggler).display,
+          deferredStyles: links.every(link => link?.media === 'print'),
+          criticalStyleNonce: [...document.querySelectorAll('style')].some(style => !!style.nonce)
+        };
+      });
+      const record = { name: 'home-critical', width, path: '/', status: response.status(), ...metrics, axe: [], axeIncomplete: [], overlappingControls: [] };
+      report.pages.push(record);
+      await page.screenshot({ path: path.join(directory, `home-critical-${width}.png`), fullPage: false });
+      const desktop = width >= 992;
+      if (response.status() !== 200 || metrics.firstFoldOverflow || !metrics.bodyBackground || !metrics.heroBackground.includes('linear-gradient')
+        || !metrics.criticalStyleNonce || !metrics.deferredStyles || metrics.navPosition !== 'sticky'
+        || metrics.heroLogoWidth !== (desktop ? 210 : 160)
+        || metrics.navCollapseDisplay !== (desktop ? 'flex' : 'none')
+        || (desktop ? metrics.togglerDisplay !== 'none' : metrics.togglerDisplay === 'none'))
+        report.failures.push({ name: 'home-critical', width, reason: 'El primer pantallazo no conserva estilos críticos sin hojas externas.' });
+    }
+  } catch (error) { report.failures.push({ name: 'home-critical', reason: clean(error.message) }); }
+  finally { await page.close(); }
+}
+
 async function runFlow(name, operation) {
   try { await operation(); report.flows.push({ name, passed: true }); }
   catch (error) { report.flows.push({ name, passed: false, error: clean(error.message) }); report.failures.push({ name, reason: 'Flujo fallido' }); }
@@ -190,6 +244,8 @@ async function main() {
     const owner = await browser.newContext({ ignoreHTTPSErrors: true, locale: 'es-EC', reducedMotion: 'reduce' });
     const developer = await browser.newContext({ ignoreHTTPSErrors: true, locale: 'es-EC', reducedMotion: 'reduce' });
     const operator = await browser.newContext({ ignoreHTTPSErrors: true, locale: 'es-EC', reducedMotion: 'reduce' });
+
+    await inspectCriticalHome(anonymous);
 
     await runFlow('catalogo-carrito-checkout-confirmacion-comprobante', async () => {
       const page = await anonymous.newPage();

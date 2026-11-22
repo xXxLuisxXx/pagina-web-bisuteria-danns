@@ -86,19 +86,7 @@ public class CatalogService : ICatalogService
             .Include(p => p.Images)
             .FirstOrDefaultAsync(p => p.Id == id && p.IsActive && p.Category != null && p.Category.IsActive, ct);
 
-        if (product is null)
-            return null;
-
-        var dto = EntityMappings.ToDetail(product);
-        var reviews = await _unitOfWork.Repository<Review>().Query()
-            .Where(r => r.ProductId == id && r.IsApproved)
-            .OrderByDescending(r => r.ReviewDate)
-            .Select(EntityMappings.ReviewProjection)
-            .ToListAsync(ct);
-        dto.ApprovedReviews = reviews;
-        dto.AverageRating = reviews.Count == 0 ? 0 : reviews.Average(r => r.Rating);
-        dto.ReviewCount = reviews.Count;
-        return dto;
+        return product is null ? null : await BuildProductDetailAsync(product, ct);
     }
 
     public async Task<ProductDetailDto?> GetProductBySlugAsync(string slug, CancellationToken ct = default)
@@ -106,32 +94,31 @@ public class CatalogService : ICatalogService
         var product = await _unitOfWork.Repository<Product>().Query()
             .Include(p => p.Category)
             .Include(p => p.Images)
-            .FirstOrDefaultAsync(p => p.Slug == slug, ct);
-        return product is null ? null : await GetProductAsync(product.Id, ct);
+            .FirstOrDefaultAsync(p => p.Slug == slug && p.IsActive && p.Category != null && p.Category.IsActive, ct);
+        return product is null ? null : await BuildProductDetailAsync(product, ct);
     }
 
     public async Task<List<CategoryDto>> GetCategoriesAsync(bool onlyActive = true, CancellationToken ct = default)
     {
-        var categories = await _unitOfWork.Repository<Category>().Query()
-            .Include(c => c.Products.Where(p => p.IsActive && p.Category != null && p.Category.IsActive))
-            .OrderBy(c => c.DisplayOrder)
-            .ThenBy(c => c.Name)
-            .ToListAsync(ct);
+        var query = _unitOfWork.Repository<Category>().Query();
+        if (onlyActive)
+            query = query.Where(category => category.IsActive);
 
-        return categories
-            .Where(c => !onlyActive || c.IsActive)
-            .Select(c => new CategoryDto
+        return await query
+            .OrderBy(category => category.DisplayOrder)
+            .ThenBy(category => category.Name)
+            .Select(category => new CategoryDto
             {
-                Id = c.Id,
-                Name = c.Name,
-                Slug = c.Slug,
-                Description = c.Description,
-                ImageUrl = c.ImageUrl,
-                IsActive = c.IsActive,
-                DisplayOrder = c.DisplayOrder,
-                ProductCount = c.Products.Count
+                Id = category.Id,
+                Name = category.Name,
+                Slug = category.Slug,
+                Description = category.Description,
+                ImageUrl = category.ImageUrl,
+                IsActive = category.IsActive,
+                DisplayOrder = category.DisplayOrder,
+                ProductCount = category.Products.Count(product => product.IsActive && product.Category != null && product.Category.IsActive)
             })
-            .ToList();
+            .ToListAsync(ct);
     }
 
     public async Task<List<ProductCardDto>> GetFeaturedAsync(int count = 8, CancellationToken ct = default)
@@ -247,14 +234,33 @@ public class CatalogService : ICatalogService
 
     public async Task<(decimal MinPrice, decimal MaxPrice)> GetPriceRangeAsync(CancellationToken ct = default)
     {
-        var products = await _unitOfWork.Repository<Product>().Query()
+        var range = await _unitOfWork.Repository<Product>().Query()
             .Where(p => p.IsActive && p.Category != null && p.Category.IsActive)
-            .Select(p => p.Price)
-            .ToListAsync(ct);
+            .GroupBy(_ => 1)
+            .Select(group => new
+            {
+                MinPrice = group.Min(product => product.Price),
+                MaxPrice = group.Max(product => product.Price)
+            })
+            .FirstOrDefaultAsync(ct);
 
-        return products.Count == 0
+        return range is null
             ? (0m, 100m)
-            : (products.Min(), products.Max());
+            : (range.MinPrice, range.MaxPrice);
+    }
+
+    private async Task<ProductDetailDto> BuildProductDetailAsync(Product product, CancellationToken ct)
+    {
+        var dto = EntityMappings.ToDetail(product);
+        var reviews = await _unitOfWork.Repository<Review>().Query()
+            .Where(review => review.ProductId == product.Id && review.IsApproved)
+            .OrderByDescending(review => review.ReviewDate)
+            .Select(EntityMappings.ReviewProjection)
+            .ToListAsync(ct);
+        dto.ApprovedReviews = reviews;
+        dto.AverageRating = reviews.Count == 0 ? 0 : reviews.Average(review => review.Rating);
+        dto.ReviewCount = reviews.Count;
+        return dto;
     }
 
     public async Task<List<GalleryImageDto>> GetGalleryAsync(string? category = null, CancellationToken ct = default)

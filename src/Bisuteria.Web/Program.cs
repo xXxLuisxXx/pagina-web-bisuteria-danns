@@ -10,6 +10,7 @@ using Bisuteria.Infrastructure.Identity;
 using Bisuteria.Infrastructure.Seed;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
 using Bisuteria.Domain.Security;
 
@@ -18,7 +19,8 @@ builder.AddStoreSecurity();
 builder.Services.AddResponseCompression(options =>
 {
     options.EnableForHttps = true;
-    options.MimeTypes = ["text/css", "application/javascript", "text/javascript", "image/svg+xml"];
+    // Conserva los tipos comprimibles predeterminados (incluido HTML) y suma SVG.
+    options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Append("image/svg+xml").ToArray();
 });
 builder.Services.AddSingleton(TimeProvider.System);
 if (builder.Environment.IsProduction() && builder.Configuration.GetValue("Database:ApplyMigrations", false))
@@ -164,9 +166,22 @@ app.UseStaticFiles(new StaticFileOptions
 {
     OnPrepareResponse = context =>
     {
-        if (context.Context.Request.Query.ContainsKey("v") &&
-            (context.File.Name.EndsWith(".css", StringComparison.OrdinalIgnoreCase) || context.File.Name.EndsWith(".js", StringComparison.OrdinalIgnoreCase)))
-            context.Context.Response.Headers.CacheControl = "public,max-age=31536000,immutable";
+        var request = context.Context.Request;
+        var isVersionedCode = request.Query.ContainsKey("v") &&
+            (context.File.Name.EndsWith(".css", StringComparison.OrdinalIgnoreCase) || context.File.Name.EndsWith(".js", StringComparison.OrdinalIgnoreCase));
+        var uploadName = Path.GetFileNameWithoutExtension(context.File.Name);
+        var separator = uploadName.LastIndexOf('-');
+        var uploadId = separator >= 0 ? uploadName[(separator + 1)..] : string.Empty;
+        var isImmutableUpload = request.Path.StartsWithSegments("/img/uploads", StringComparison.OrdinalIgnoreCase) &&
+            separator == 17 && uploadName.Length == 50 && uploadName[..separator].All(char.IsAsciiDigit) &&
+            Guid.TryParseExact(uploadId, "N", out _);
+        var queryHash = request.QueryString.Value;
+        var fontHash = queryHash is { Length: 33 } && queryHash[1..].All(Uri.IsHexDigit) &&
+            (context.File.Name.EndsWith(".woff", StringComparison.OrdinalIgnoreCase) || context.File.Name.EndsWith(".woff2", StringComparison.OrdinalIgnoreCase));
+        // Los recursos con huella (incluidos los nombres GUID de las imágenes subidas) no se modifican en el sitio.
+        context.Context.Response.Headers.CacheControl = isVersionedCode || isImmutableUpload || fontHash
+            ? "public,max-age=31536000,immutable"
+            : "public,max-age=3600";
     }
 });
 

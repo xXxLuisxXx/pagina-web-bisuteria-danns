@@ -17,6 +17,7 @@
     var pageTitle = ViewData["Title"] is string t && t.Length > 0 ? t + " · " + storeName : storeName + " | Bisutería personalizada hecha a mano";
     var pageDescription = ViewData["Description"] is string description && description.Length > 0 ? description : storeDescription;
     var robots = ViewData["Robots"] as string;
+    var isHomePage = Context.Request.Path.Equals("/", StringComparison.Ordinal);
     var publicBaseUrl = Configuration["PublicBaseUrl"]?.TrimEnd('/');
     var publicPage = Context.Request.Method == "GET" && (Context.Request.Path == "/" || Context.Request.Path.StartsWithSegments("/Catalog") || Context.Request.Path.StartsWithSegments("/Home"));
     string? canonicalUrl = null;
@@ -35,6 +36,7 @@
     <title>@pageTitle</title>
     <meta name="description" content="@pageDescription" />
     <meta name="author" content="@storeName" />
+    @if (isHomePage) { <partial name="_HomeCriticalStyles" /> }
     @if (!string.IsNullOrWhiteSpace(robots)) { <meta name="robots" content="@robots" /> }
     <!-- Open Graph -->
     <meta property="og:type" content="website" />
@@ -54,13 +56,21 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <script nonce="@Context.Items["CspNonce"]">
         document.addEventListener('load', function (event) {
-            if (event.target && event.target.id === 'brandFonts') event.target.media = 'all';
+            if (event.target && ['brandFonts', 'bootstrapStyles', 'storefrontIconsStyles', 'siteStyles'].includes(event.target.id)) event.target.media = 'all';
         }, true);
     </script>
     <link id="brandFonts" href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400&family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet" media="print">
-    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" asp-append-version="true" />
-    <link rel="stylesheet" href="~/lib/bootstrap-icons/bootstrap-icons.min.css" asp-append-version="true" />
-    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+    <link id="bootstrapStyles" rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" asp-append-version="true" media="@(isHomePage ? "print" : "all")" />
+    <link id="storefrontIconsStyles" rel="stylesheet" href="~/css/bootstrap-icons-subset.css" asp-append-version="true" media="@(isHomePage ? "print" : "all")" />
+    <link id="siteStyles" rel="stylesheet" href="~/css/site.css" asp-append-version="true" media="@(isHomePage ? "print" : "all")" />
+    @if (isHomePage)
+    {
+        <noscript>
+            <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" asp-append-version="true" />
+            <link rel="stylesheet" href="~/css/bootstrap-icons-subset.css" asp-append-version="true" />
+            <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+        </noscript>
+    }
     <link rel="icon" type="image/svg+xml" href="~/img/favicon.svg" />
 </head>
 <body>
@@ -268,8 +278,8 @@
     <!-- Toasts -->
     <div class="toast-container position-fixed top-0 end-0 p-3" id="toastContainer"></div>
 
-    <script defer nonce="@Context.Items["CspNonce"]" src="~/lib/jquery/dist/jquery.min.js"></script>
-    <script defer nonce="@Context.Items["CspNonce"]" src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
+    <script defer nonce="@Context.Items["CspNonce"]" src="~/lib/jquery/dist/jquery.min.js" asp-append-version="true"></script>
+    <script defer nonce="@Context.Items["CspNonce"]" src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js" asp-append-version="true"></script>
     <script defer nonce="@Context.Items["CspNonce"]" src="~/js/site.js" asp-append-version="true"></script>
     @await RenderSectionAsync("Scripts", required: false)
 </body>

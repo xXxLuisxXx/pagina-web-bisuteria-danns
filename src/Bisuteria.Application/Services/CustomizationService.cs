@@ -3,6 +3,7 @@ using Bisuteria.Application.Mappings;
 using Bisuteria.Application.DTOs.Cart;
 using Bisuteria.Application.Interfaces;
 using Bisuteria.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
 
 namespace Bisuteria.Application.Services;
 
@@ -58,5 +59,17 @@ public class CustomizationService : ICustomizationService
         return entity is null
             ? null
             : EntityMappings.ToInput(entity);
+    }
+
+    public async Task<Dictionary<int, CustomizationInputDto>> GetManyAsync(IEnumerable<int> ids, CancellationToken ct = default)
+    {
+        var idList = ids.Where(id => id > 0).Distinct().ToArray();
+        if (idList.Length == 0)
+            return new Dictionary<int, CustomizationInputDto>();
+
+        var entities = await _unitOfWork.Repository<Customization>().Query()
+            .Where(customization => idList.Contains(customization.Id))
+            .ToListAsync(ct);
+        return entities.ToDictionary(entity => entity.Id, EntityMappings.ToInput);
     }
 }

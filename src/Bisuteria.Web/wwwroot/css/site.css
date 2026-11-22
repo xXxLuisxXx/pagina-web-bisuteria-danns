@@ -1062,6 +1062,7 @@ a:hover {
     font-weight: 600;
     margin: 0.3rem 0 0.5rem;
     line-height: 1.3;
+    overflow-wrap: anywhere;
 }
 
 .product-card h3 a {

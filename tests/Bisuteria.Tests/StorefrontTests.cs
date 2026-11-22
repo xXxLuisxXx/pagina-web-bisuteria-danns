@@ -194,6 +194,8 @@ public partial class AuditTests : IClassFixture<AuditFactory>
         await AuditFactory.Post(client,"/Cart/Add",new(){["ProductId"]=f.ProductId.ToString(),["Quantity"]="1",["Customization.Text"]="A"});
         await AuditFactory.Post(client,"/Cart/Add",new(){["ProductId"]=f.ProductId.ToString(),["Quantity"]="1",["Customization.Text"]="B"});
         var html=await client.GetStringAsync("/Cart");
+        Assert.Contains("Texto: A", html);
+        Assert.Contains("Texto: B", html);
         var id=Regex.Match(html,"name=\"CustomizationId\" value=\"(\\d+)\"").Groups[1].Value;Assert.NotEmpty(id);
         await AuditFactory.Post(client,"/Cart/Remove",new(){["ProductId"]=f.ProductId.ToString(),["CustomizationId"]=id});
         Assert.Contains("\"count\":1",await client.GetStringAsync("/Cart/Count"));
@@ -292,6 +294,109 @@ public partial class AuditTests : IClassFixture<AuditFactory>
         await Assert.ThrowsAsync<Bisuteria.Application.Services.BusinessRuleException>(()=>service.SaveOptimizedAsync(large,"products"));
         Directory.Delete(folder,true); // Solo el directorio temporal exclusivo de esta prueba.
     }
+
+    [Fact]
+    public async Task HtmlIsCompressedAndStaticAssetsHaveSafeCacheLifetimes()
+    {
+        using var client = f.Client();
+        using var htmlRequest = new HttpRequestMessage(HttpMethod.Get, "/");
+        htmlRequest.Headers.AcceptEncoding.ParseAdd("gzip");
+        using var html = await client.SendAsync(htmlRequest);
+
+        Assert.Equal(HttpStatusCode.OK, html.StatusCode);
+        Assert.Contains("gzip", html.Content.Headers.ContentEncoding);
+
+        using var home = await client.GetAsync("/");
+        var homeHtml = await home.Content.ReadAsStringAsync();
+        Assert.Contains("/lib/jquery/dist/jquery.min.js?v=", homeHtml);
+        Assert.Contains("/lib/bootstrap/dist/js/bootstrap.bundle.min.js?v=", homeHtml);
+
+        using var versionedCss = await client.GetAsync("/css/site.css?v=browser-test");
+        Assert.Equal(HttpStatusCode.OK, versionedCss.StatusCode);
+        Assert.Equal("public,max-age=31536000,immutable", versionedCss.Headers.CacheControl?.ToString().Replace(" ", ""));
+
+        using var versionedScript = await client.GetAsync("/lib/jquery/dist/jquery.min.js?v=browser-test");
+        Assert.Equal(HttpStatusCode.OK, versionedScript.StatusCode);
+        Assert.Equal("public,max-age=31536000,immutable", versionedScript.Headers.CacheControl?.ToString().Replace(" ", ""));
+
+        using var favicon = await client.GetAsync("/img/favicon.svg");
+        Assert.Equal(HttpStatusCode.OK, favicon.StatusCode);
+        Assert.True(favicon.Headers.CacheControl?.Public);
+        Assert.Equal(TimeSpan.FromHours(1), favicon.Headers.CacheControl?.MaxAge);
+        Assert.False(favicon.Headers.CacheControl?.Extensions.Any(extension => extension.Name == "immutable") ?? false);
+
+        using var iconFont = await client.GetAsync("/lib/bootstrap-icons/fonts/bootstrap-icons.woff2?dd67030699838ea613ee6dbda90effa6");
+        Assert.Equal(HttpStatusCode.OK, iconFont.StatusCode);
+        Assert.Equal("public,max-age=31536000,immutable", iconFont.Headers.CacheControl?.ToString().Replace(" ", ""));
+    }
+
+    [Fact]
+    public void BootstrapIconStylesIncludeEveryIconUsedByTheApplication()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !File.Exists(Path.Combine(root.FullName, "Bisuteria.slnx")))
+            root = root.Parent;
+        Assert.NotNull(root);
+
+        var webRoot = Path.Combine(root!.FullName, "src", "Bisuteria.Web");
+        var sourceDirectories = new[]
+        {
+            Path.Combine(webRoot, "Views"), Path.Combine(webRoot, "Areas"),
+            Path.Combine(webRoot, "Controllers"), Path.Combine(webRoot, "wwwroot", "js")
+        };
+        var iconPattern = new Regex(@"\bbi-[a-z0-9-]+\b", RegexOptions.Compiled);
+        var usedIcons = sourceDirectories.Where(Directory.Exists)
+            .SelectMany(directory => Directory.EnumerateFiles(directory, "*.*", SearchOption.AllDirectories))
+            .Where(filename => filename.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+                || filename.EndsWith(".cshtml", StringComparison.OrdinalIgnoreCase)
+                || filename.EndsWith(".js", StringComparison.OrdinalIgnoreCase))
+            .SelectMany(filename => iconPattern.Matches(File.ReadAllText(filename)).Select(match => match.Value))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var iconCss = File.ReadAllText(Path.Combine(webRoot, "wwwroot", "css", "bootstrap-icons-subset.css"));
+        var missingIcons = usedIcons.Where(icon => !iconCss.Contains($".{icon}::before", StringComparison.Ordinal)).ToArray();
+
+        Assert.Empty(missingIcons);
+    }
+
+    [Fact]
+    public async Task CatalogSummariesCountActiveProductsAndAggregatePricesInDatabase()
+    {
+        using var scope = f.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var suffix = Guid.NewGuid().ToString("N");
+        var activeCategory = new Category { Name = "Categoría temporal " + suffix, Slug = "temporal-activa-" + suffix, IsActive = true };
+        var inactiveCategory = new Category { Name = "Categoría inactiva " + suffix, Slug = "temporal-inactiva-" + suffix, IsActive = false };
+        var products = new[]
+        {
+            new Product { Name = "Temporal mínimo " + suffix, Slug = "temporal-min-" + suffix, Category = activeCategory, Price = 0.01m, Stock = 1, IsActive = true },
+            new Product { Name = "Temporal máximo " + suffix, Slug = "temporal-max-" + suffix, Category = activeCategory, Price = 100_000m, Stock = 1, IsActive = true },
+            new Product { Name = "Temporal inactivo " + suffix, Slug = "temporal-producto-inactivo-" + suffix, Category = activeCategory, Price = 1_000_000m, Stock = 1, IsActive = false },
+            new Product { Name = "Temporal categoría inactiva " + suffix, Slug = "temporal-categoria-inactiva-" + suffix, Category = inactiveCategory, Price = 2_000_000m, Stock = 1, IsActive = true }
+        };
+        db.AddRange(activeCategory, inactiveCategory);
+        db.AddRange(products);
+        await db.SaveChangesAsync();
+
+        try
+        {
+            var catalog = scope.ServiceProvider.GetRequiredService<ICatalogService>();
+            var categories = await catalog.GetCategoriesAsync(onlyActive: false);
+            Assert.Equal(2, categories.Single(category => category.Id == activeCategory.Id).ProductCount);
+            Assert.Equal(0, categories.Single(category => category.Id == inactiveCategory.Id).ProductCount);
+
+            var range = await catalog.GetPriceRangeAsync();
+            Assert.Equal(0.01m, range.MinPrice);
+            Assert.Equal(100_000m, range.MaxPrice);
+        }
+        finally
+        {
+            db.Products.RemoveRange(products);
+            db.Categories.RemoveRange(activeCategory, inactiveCategory);
+            await db.SaveChangesAsync();
+        }
+    }
+
     [Fact] public async Task ExportRenderedPagesForResponsiveChecks()
     {
         var root=new DirectoryInfo(AppContext.BaseDirectory);

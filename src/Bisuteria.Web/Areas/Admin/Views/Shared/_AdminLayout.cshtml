@@ -179,8 +179,8 @@
         @RenderBody()
     </main>
 
-    <script nonce="@Context.Items["CspNonce"]" src="~/lib/jquery/dist/jquery.min.js"></script>
-    <script nonce="@Context.Items["CspNonce"]" src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
+    <script nonce="@Context.Items["CspNonce"]" src="~/lib/jquery/dist/jquery.min.js" asp-append-version="true"></script>
+    <script nonce="@Context.Items["CspNonce"]" src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js" asp-append-version="true"></script>
     <script nonce="@Context.Items["CspNonce"]" src="~/js/site.js" asp-append-version="true"></script>
     <script nonce="@Context.Items["CspNonce"]" src="~/js/admin.js" asp-append-version="true"></script>
     @await RenderSectionAsync("Scripts", required: false)

@@ -12,4 +12,7 @@ public interface ICustomizationService
 
     /// <summary>Recupera una personalización por su Id.</summary>
     Task<CustomizationInputDto?> GetAsync(int id, CancellationToken cancellationToken = default);
+
+    /// <summary>Recupera varias personalizaciones en una sola consulta.</summary>
+    Task<Dictionary<int, CustomizationInputDto>> GetManyAsync(IEnumerable<int> ids, CancellationToken cancellationToken = default);
 }

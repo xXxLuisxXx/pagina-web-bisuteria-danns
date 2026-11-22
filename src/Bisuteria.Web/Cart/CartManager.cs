@@ -97,11 +97,13 @@ public sealed class CartManager
             }
         }
 
-        // Personalizaciones (resumen).
-        foreach (var item in cart.Items.Where(i => i.CustomizationId.HasValue))
+        // Personalizaciones: cargar todos los detalles de la sesión en una consulta.
+        var customizationIds = cart.Items.Where(item => item.CustomizationId.HasValue)
+            .Select(item => item.CustomizationId!.Value).Distinct().ToArray();
+        var customizations = await _customizations.GetManyAsync(customizationIds, ct);
+        foreach (var item in cart.Items.Where(item => item.CustomizationId.HasValue))
         {
-            var customization = await _customizations.GetAsync(item.CustomizationId!.Value, ct);
-            if (customization is not null)
+            if (customizations.TryGetValue(item.CustomizationId!.Value, out var customization))
             {
                 item.UnitPrice = Bisuteria.Application.Services.Pricing.ComputeCustomizationPrice(customization, item.UnitPrice);
                 item.CustomizationSummary = BuildSummary(customization);
