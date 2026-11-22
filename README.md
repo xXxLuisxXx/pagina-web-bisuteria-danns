@@ -120,11 +120,22 @@ Remove-Item Env:BROWSER_AUDIT, Env:BROWSER_AUDIT_PHASE
 
 La medición final usa `BROWSER_AUDIT_PHASE="after"`. Playwright recorre las rutas reales en 360, 768 y 1366 px, ejecuta axe, prueba flujos con datos ficticios y genera Lighthouse móvil; guarda capturas y JSON/HTML de Lighthouse en `audit/browser/before` y `audit/browser/after`. La fixture confirma que utiliza `BisuteriaAudit_<GUID>` y elimina esa base temporal. La prueba se omite en la suite normal salvo que `BROWSER_AUDIT=1`. axe y Lighthouse aportan diagnóstico, no certificación WCAG ni garantía de rendimiento en producción.
 
-Las vistas usan una hoja compacta de Bootstrap Icons para reducir CSS sin dependencias de ejecución. Si agregas o quitas iconos del código, regénérala con `node tests/visual/generate-icons-css.cjs`; una prueba de estructura avisa si falta alguna clase.
+Las vistas públicas usan una hoja y fuente WOFF2 compactas de Bootstrap Icons. Si agregas o quitas iconos, regenera ambas con `node tests/visual/generate-icons-css.cjs`; una prueba avisa si falta una clase y el generador verifica los glifos. Para regenerar necesitas las herramientas opcionales de desarrollo `fonttools` y `brotli`, fijadas en `tests/visual/requirements-fonts.txt`; permiten reducir la fuente original de 130 KB a unos 10 KB sin cambiar los iconos. Se instalan en un entorno Python aislado y no son dependencias de la aplicación:
+
+```powershell
+python -m venv audit/font-tools
+audit/font-tools/Scripts/python.exe -m pip install -r tests/visual/requirements-fonts.txt
+$env:FONTTOOLS_PYTHON = (Resolve-Path audit/font-tools/Scripts/python.exe).Path
+node tests/visual/generate-icons-css.cjs
+```
+
+Las tarjetas agregan piezas con Fetch y antiforgery, conservando catálogo/filtros/desplazamiento. Cada acción lleva una clave para reconocer sus reintentos; el botón se bloquea mientras espera y las peticiones se serializan entre pestañas compatibles. El middleware del carrito serializa carga y persistencia de sesión por instancia. Antes de escalar a varias instancias se requiere afinidad de sesión o un bloqueo distribuido; guardar sesión en SQL no serializa por sí solo operaciones simultáneas.
 
 ## Revisión local de noviembre de 2026
 
 La revisión de checkout, concurrencia, consultas de pedidos y comprobantes se documenta en [el informe del 17 y 18 de noviembre](docs/revision-integral-2026-11-17.md), con resultados y límites de verificación. Los informes de octubre conservan sus cifras históricas.
+
+La continuación actual está en [correcciones, seguridad y recuperación](docs/revision-correcciones-seguridad.md): carrito sin redirección, resumen amplio, página de cuidado, privacidad en pedidos/búsqueda/dashboard, pagos idempotentes y ensayo SQL de recuperación. Consulta ese informe para las cifras finales y las integraciones todavía pendientes.
 
 Cierre local del 18 de noviembre: compilación Release sin advertencias ni errores, 303 pruebas aprobadas sin fallidas ni omitidas, incluida la auditoría de navegador. Sus nueve flujos pasaron sin fallos estructurales ni violaciones axe. Lighthouse móvil midió 73 en rendimiento y 100 en accesibilidad, buenas prácticas y SEO. Todas las pruebas utilizaron bases temporales; SMTP real, pagos bancarios y despliegue siguen siendo comprobaciones externas.
 
@@ -135,6 +146,8 @@ El historial de revisiones anteriores conserva resultados de las ramas en que se
 SMTP real, cobros bancarios y despliegue requieren configuración y comprobación externas. Consulta [la preparación del despliegue](docs/despliegue.md) y [las funciones parciales](docs/funciones-pendientes.md).
 
 ## Mantenimiento y respaldo
+
+El procedimiento detallado y los scripts de copia/verificación/restauración están en [docs/respaldo-recuperacion.md](docs/respaldo-recuperacion.md). Se probó un Full con checksum y restauración en otra base Audit; el cifrado AES_256 requiere un certificado provisionado por el operador. La programación y retención propuestas deben activarse en el alojamiento con una cuenta separada de la aplicación.
 
 Versiona código, migraciones, documentación y pruebas. `.gitignore` excluye `bin`, `obj`, dependencias, logs, secretos, resultados y uploads. Respalda **por separado** SQL Server y `wwwroot/img/uploads`; no borres archivos históricos suponiendo que no se usan. `audit/source-before.zip` y `audit/source-before-final-2026-10-04.zip` son respaldos de código, no copias de seguridad de SQL. El proyecto utiliza Git para versionar el código; los respaldos y los datos comerciales se conservan por separado.
 
@@ -154,4 +167,4 @@ El Developer cuenta con vistas separadas para salud del sistema, auditoría y ma
 
 **Hay nuevas migraciones aditivas.** Antes de ejecutar esta versión sobre tu base habitual, respalda y revisa las migraciones con un procedimiento explícito. Las verificaciones de desarrollo usan bases temporales; producción se detiene si `Database:ApplyMigrations=true`. Aplica el SQL durante un despliegue controlado.
 
-La búsqueda global del Admin encuentra pedidos por número/cliente y productos por nombre/SKU. La meta mensual se configura en Configuración. El calendario usa Guayaquil y excluye pedidos cancelados. Los importes representan pedidos, no confirmación bancaria de cobros. Productos activos muestra el estado actual porque no existe un historial completo para calcular su variación.
+La búsqueda global encuentra pedidos dentro de `Orders.View`; Owner/Developer autorizados pueden buscar por cliente y Operator solo por número. Los productos se buscan por nombre/SKU y enlazan a la pantalla permitida. El dashboard mantiene una caché separada para datos con nombres y datos reservados. La meta mensual se configura en Configuración. El calendario usa Guayaquil y excluye pedidos cancelados. Los importes representan pedidos, no confirmación bancaria de cobros. Productos activos muestra el estado actual porque no existe un historial completo para calcular su variación.

@@ -54,7 +54,7 @@ La entrega puede cerrar operativamente aunque el estado financiero aún no sea P
 
 ## Pruebas añadidas
 
-La versión inicial de `tests/Bisuteria.Tests/SecurityAndPaymentClosureTests.cs` incluía 11 casos. El agente principal los ejecutó junto a cuatro regresiones del carrito: 15 aprobadas; después la suite integrada aprobó 321 casos, sin fallidos ni omitidos. La revisión adicional extiende la teoría de roles a búsqueda global y dashboard con caché calentada por Owner, y añade un caso que retira y restaura temporalmente `Orders.View`: ahora hay 12 casos en el archivo. Estas extensiones quedan pendientes de la ejecución integrada final. Todas las pruebas utilizan exclusivamente `AuditFactory`, bases temporales `BisuteriaAudit_<GUID>` y datos ficticios.
+La versión inicial de `tests/Bisuteria.Tests/SecurityAndPaymentClosureTests.cs` incluía 11 casos. El agente principal los ejecutó junto a cuatro regresiones del carrito: 15 aprobadas; después la suite integrada aprobó 321 casos, sin fallidos ni omitidos. La revisión adicional extiende la teoría de roles a búsqueda global y dashboard con caché calentada por Owner, y añade un caso que retira y restaura temporalmente `Orders.View`: ahora hay 12 casos en el archivo. La ejecución integrada final aprobó los 322 casos de la solución, sin fallidos ni omitidos, incluyendo estas extensiones. Todas las pruebas utilizan exclusivamente `AuditFactory`, bases temporales `BisuteriaAudit_<GUID>` y datos ficticios.
 
 ## Archivos de esta revisión
 
