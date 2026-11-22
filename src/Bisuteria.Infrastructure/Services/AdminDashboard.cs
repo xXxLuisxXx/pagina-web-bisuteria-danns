@@ -9,7 +9,7 @@ namespace Bisuteria.Infrastructure.Services;
 
 public partial class AdminService
 {
-    private async Task<DashboardStats> BuildDashboardAsync(DateTime? from, DateTime? to, string interval, OrderStatus? status, CancellationToken ct)
+    private async Task<DashboardStats> BuildDashboardAsync(DateTime? from, DateTime? to, string interval, OrderStatus? status, CancellationToken ct, bool includeCustomerNames)
     {
         var now = SalesCriteria.Local(DateTime.UtcNow);
         var start = (from ?? new DateTime(now.Year, now.Month, 1)).Date;
@@ -79,7 +79,7 @@ public partial class AdminService
         var coupons = await _context.Coupons.CountAsync(c => c.IsActive && c.ExpiresAt >= utcNow && c.ExpiresAt <= expiry, ct);
         var recent = await _context.Orders.AsNoTracking().Where(o => o.CreatedAt >= beginUtc && o.CreatedAt < endUtc && (!status.HasValue || o.Status == status))
             .OrderByDescending(o => o.CreatedAt).ThenByDescending(o => o.Id).Take(8)
-            .Select(o => new OrderDto { Id = o.Id, OrderNumber = o.OrderNumber, CustomerName = o.CustomerName, MainProductName = o.Items.OrderBy(i => i.Id).Select(i => i.ProductName).FirstOrDefault() ?? "Sin detalle", CreatedAt = o.CreatedAt, Status = o.Status, PaymentStatus = o.PaymentStatus, Total = o.Total }).ToListAsync(ct);
+            .Select(o => new OrderDto { Id = o.Id, OrderNumber = o.OrderNumber, CustomerName = includeCustomerNames ? o.CustomerName : "Datos reservados", MainProductName = o.Items.OrderBy(i => i.Id).Select(i => i.ProductName).FirstOrDefault() ?? "Sin detalle", CreatedAt = o.CreatedAt, Status = o.Status, PaymentStatus = o.PaymentStatus, Total = o.Total }).ToListAsync(ct);
         var calendarStart = new DateTime(end.Year, end.Month, 1);
         var calendarEnd = calendarStart.AddMonths(1).AddDays(-1);
         var calendar = await SalesCriteria.Apply(_context.Orders.AsNoTracking(), calendarStart, calendarEnd)

@@ -12,10 +12,10 @@
     IReadOnlyList<Bisuteria.Application.DTOs.Admin.DashboardAlert> visibleAlerts = Array.Empty<Bisuteria.Application.DTOs.Admin.DashboardAlert>();
     if (await Allowed(Bisuteria.Domain.Security.StorePermissions.AdminNotifications))
     {
-        var dashboard = await AdminCache.GetOrCreateAsync("dashboard:::day:", async entry =>
+        var dashboard = await AdminCache.GetOrCreateAsync("dashboard:::day::customers:False", async entry =>
         {
             entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(30);
-            return await AdminService.GetDashboardAsync(Context.RequestAborted);
+            return await AdminService.GetDashboardAsync(Context.RequestAborted, includeCustomerNames: false);
         });
         if (dashboard is not null)
         {
@@ -63,7 +63,8 @@
         <strong class="admin-page-title">@ViewData["Title"]</strong>
         @if (await Allowed(Bisuteria.Domain.Security.StorePermissions.AdminSearch))
         {
-        <form asp-area="Admin" asp-controller="Search" asp-action="Index" method="get" class="admin-search" role="search"><label for="admin-search" class="visually-hidden">Buscar pedidos o productos</label><i class="bi bi-search" aria-hidden="true"></i><input id="admin-search" name="q" maxlength="200" placeholder="Buscar pedidos, clientes, productos o SKU…" /><button class="visually-hidden-focusable" type="submit">Buscar</button></form>
+            var canSearchCustomers = (User.IsInRole(Bisuteria.Domain.Security.StoreRoles.Owner) || User.IsInRole(Bisuteria.Domain.Security.StoreRoles.Developer)) && await Allowed(Bisuteria.Domain.Security.StorePermissions.OrdersView);
+        <form asp-area="Admin" asp-controller="Search" asp-action="Index" method="get" class="admin-search" role="search"><label for="admin-search" class="visually-hidden">Buscar en el panel</label><i class="bi bi-search" aria-hidden="true"></i><input id="admin-search" name="q" maxlength="200" placeholder="@(canSearchCustomers ? "Buscar pedidos, clientes, productos o SKU…" : "Buscar pedidos, productos o SKU…")" /><button class="visually-hidden-focusable" type="submit">Buscar</button></form>
         }
         @await Component.InvokeAsync("AdminNotifications")
         <button type="button" class="btn btn-outline-light btn-sm" id="adminTheme" aria-label="Cambiar modo oscuro" aria-pressed="false"><i class="bi bi-moon" aria-hidden="true"></i></button>

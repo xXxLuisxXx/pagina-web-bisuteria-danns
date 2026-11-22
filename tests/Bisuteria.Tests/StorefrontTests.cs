@@ -407,7 +407,9 @@ public partial class AuditTests : IClassFixture<AuditFactory>
         var today = Bisuteria.Application.Services.SalesCriteria.Local(DateTime.UtcNow).Date;
         var samples = Enumerable.Range(0, 7).Select(i => new Order { OrderNumber = "VIS-" + Guid.NewGuid().ToString("N")[..20], CustomerName = "Cliente de demostración", CustomerEmail = "visual@example.test", CreatedAt = Bisuteria.Application.Services.SalesCriteria.Utc(today.AddDays(-i).AddHours(12)), Total = 20 + i * 15, Subtotal = 20 + i * 15, Items = [new OrderItem { ProductId = f.ProductId, ProductName = "Pulsera personalizada", Quantity = 1, UnitPrice = 20 + i * 15 }] }).ToList();
         visualDb.AddRange(samples); await visualDb.SaveChangesAsync();
-        visualScope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>().Remove("dashboard:::day:");
+        var dashboardCache = visualScope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>();
+        dashboardCache.Remove("dashboard:::day::customers:False");
+        dashboardCache.Remove("dashboard:::day::customers:True");
         using var visitor=f.Client();using var admin=await f.Login("Admin");
         foreach(var page in new[]{("home","/"),("catalog","/Catalog"),("product","/Catalog/Details?id="+f.ProductId),("contact","/Contact"),("login","/Account/Login"),("register","/Account/Register"),("forgot","/Account/ForgotPassword"),("customizer","/Customizer?productId="+f.ProductId)})
         {var response=await visitor.GetAsync(page.Item2);Assert.Equal(HttpStatusCode.OK,response.StatusCode);await File.WriteAllTextAsync(Path.Combine(output,page.Item1+".html"),await response.Content.ReadAsStringAsync());}
@@ -418,7 +420,8 @@ public partial class AuditTests : IClassFixture<AuditFactory>
         foreach(var page in new[]{("developer","/Developer/Home"),("developer-roles","/Developer/Roles"),("developer-audit","/Developer/Audit"),("developer-email","/Developer/EmailQueue")})
             await File.WriteAllTextAsync(Path.Combine(output,page.Item1+".html"),await developer.GetStringAsync(page.Item2));
         visualDb.RemoveRange(samples); await visualDb.SaveChangesAsync();
-        visualScope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>().Remove("dashboard:::day:");
+        dashboardCache.Remove("dashboard:::day::customers:False");
+        dashboardCache.Remove("dashboard:::day::customers:True");
     }
     private CheckoutDto Checkout()=>new(){CustomerName="Cliente aislado",CustomerEmail="test@example.test",CustomerPhone="0982599801",AddressLine1="Dirección de ensayo",City="Manta",DeliverySector="Otro sector (por confirmar)",DeliveryZoneId=f.DeliveryZoneId,PaymentMethod=PaymentMethod.CashOnDelivery,DeliveryMethod=DeliveryMethod.Shipping};
 }

@@ -8,6 +8,8 @@ Alcance: revisión del código de autenticación, autorización por permisos, ru
 | --- | --- | --- |
 | El Operator podía obtener contacto y dirección de otro comprador por rutas públicas. | `/Order/Details` y `/Checkout/Confirmation` consideraban suficiente `Orders.View`, permiso que también recibe Operator, y devolvían la vista completa. | Si el acceso depende de permisos administrativos, ambas rutas redirigen al detalle del panel. Ese controlador aplica enmascarado para Operator y registra el acceso de Owner/Developer. El comprador y el poseedor del enlace privado conservan su acceso. |
 | La lista de pedidos mostraba nombre/correo al Operator aunque el detalle los ocultara. | La lista rendereaba el DTO sin enmascarar y permitía buscar por datos del cliente. | Se aplica el mismo enmascarado a la lista. La búsqueda de roles sin lectura de PII solo compara el número de pedido, evitando también inferir contactos mediante coincidencias. Las lecturas de Owner/Developer se auditan con metadatos y sin copiar contactos al log. |
+| La búsqueda global exponía otra vía de búsqueda por correo/nombre y etiquetas con el cliente. | Un servicio separado consultaba pedidos por `Admin.Search` sin comprobar `Orders.View`. | La ruta exige también `Orders.View` para incluir pedidos, limita Operator a número de pedido y proyecta etiquetas sin nombres. Las consultas de Owner/Developer se auditan sin guardar el término buscado. Los productos requieren `Products.Manage` o `Inventory.Adjust`, y sus enlaces apuntan a la pantalla autorizada correspondiente. Las búsquedas inválidas responden HTTP 400. |
+| El dashboard mostraba nombres de clientes al Operator. | El DTO de pedidos recientes contenía nombres y la caché no distinguía el acceso a PII. | El servidor proyecta nombres solo para Owner/Developer con `Orders.View`. La caché separa variantes con/sin nombres y evita mutaciones de objetos compartidos. Las notificaciones siempre solicitan la variante sin nombres; su HTML muestra alertas agregadas por permiso. Se auditan las lecturas privilegiadas. |
 | Reenviar `Paid` tras registrar abono y saldo duplicaba los importes históricos. | El servicio recorría las dos filas de pago existentes y sustituía el importe de cada una por el total. | Un estado de pago ya registrado retorna sin mutaciones; conserva montos, fechas y filas de abono/saldo, y no genera nuevas notificaciones. La transacción serializable existente también protege esta comprobación en reintentos concurrentes. |
 | El panel mostraba deuda del 50% en pedidos pagados o reembolsados. | La vista calculaba siempre `Total - Deposit` sin consultar el estado financiero. | Se muestra total para pendiente/fallido, saldo después del abono y cero para pagado, reembolsado o cancelado. |
 | Las páginas privadas del comprador no declaraban `no-store`. | La política solo estaba aplicada a la confirmación y al panel. | Lista y detalle del comprador declaran `ResponseCache(NoStore=true)`; la confirmación aplica esa política también a respuestas de acceso denegado o redirección. |
@@ -52,7 +54,7 @@ La entrega puede cerrar operativamente aunque el estado financiero aún no sea P
 
 ## Pruebas añadidas
 
-`tests/Bisuteria.Tests/SecurityAndPaymentClosureTests.cs` contiene 11 casos: acceso propio sin caché; rutas públicas y lista para Operator/Owner/Developer; búsquedas que no revelan PII al Operator; auditoría de lectores privilegiados; reenvíos de pago completo conservando ambos importes, fechas y notificaciones; saldo mostrado en seis combinaciones financieras/operativas. Utilizan exclusivamente `AuditFactory` con una base temporal `BisuteriaAudit_<GUID>` y datos ficticios. El agente principal los ejecutó junto a cuatro regresiones del carrito: 15 aprobadas. La suite integrada posterior aprobó sus 321 casos, sin fallidos ni omitidos.
+La versión inicial de `tests/Bisuteria.Tests/SecurityAndPaymentClosureTests.cs` incluía 11 casos. El agente principal los ejecutó junto a cuatro regresiones del carrito: 15 aprobadas; después la suite integrada aprobó 321 casos, sin fallidos ni omitidos. La revisión adicional extiende la teoría de roles a búsqueda global y dashboard con caché calentada por Owner, y añade un caso que retira y restaura temporalmente `Orders.View`: ahora hay 12 casos en el archivo. Estas extensiones quedan pendientes de la ejecución integrada final. Todas las pruebas utilizan exclusivamente `AuditFactory`, bases temporales `BisuteriaAudit_<GUID>` y datos ficticios.
 
 ## Archivos de esta revisión
 
@@ -63,6 +65,13 @@ La entrega puede cerrar operativamente aunque el estado financiero aún no sea P
 - `src/Bisuteria.Web/Areas/Admin/Controllers/OrdersController.cs`
 - `src/Bisuteria.Web/Areas/Admin/Views/Orders/Index.cshtml`
 - `src/Bisuteria.Web/Areas/Admin/Views/Orders/Details.cshtml`
+- `src/Bisuteria.Application/Interfaces/IAdminService.cs`
+- `src/Bisuteria.Infrastructure/Services/AdminService.cs`
+- `src/Bisuteria.Infrastructure/Services/AdminSearch.cs`
+- `src/Bisuteria.Infrastructure/Services/AdminDashboard.cs`
+- `src/Bisuteria.Web/Areas/Admin/Controllers/SearchController.cs`
+- `src/Bisuteria.Web/Areas/Admin/Controllers/DashboardController.cs`
+- `src/Bisuteria.Web/ViewComponents/AdminNotificationsViewComponent.cs`
 - `tests/Bisuteria.Tests/SecurityAndPaymentClosureTests.cs`
 - Este documento.
 

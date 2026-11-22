@@ -12,19 +12,27 @@ using Microsoft.AspNetCore.Authorization;
 namespace Bisuteria.Web.Areas.Admin.Controllers;
 
 [Authorize(Policy = StorePermissions.DashboardView)]
-public class DashboardController(IAdminService admin, IMemoryCache cache) : AdminBaseController
+public class DashboardController(IAdminService admin, IMemoryCache cache, IAuthorizationService authorization, Bisuteria.Web.Services.SecurityAuditLogger audit) : AdminBaseController
 {
-    private Task<DashboardStats> Load(DateTime? from, DateTime? to, string interval, OrderStatus? status, CancellationToken ct)
-        => cache.GetOrCreateAsync($"dashboard:{from:yyyyMMdd}:{to:yyyyMMdd}:{interval}:{status}", entry => {
+    private Task<DashboardStats> Load(DateTime? from, DateTime? to, string interval, OrderStatus? status, CancellationToken ct, bool includeCustomerNames = false)
+        => cache.GetOrCreateAsync($"dashboard:{from:yyyyMMdd}:{to:yyyyMMdd}:{interval}:{status}:customers:{includeCustomerNames}", entry => {
             entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(30);
-            return admin.GetDashboardAsync(ct, from, to, interval, status);
+            return admin.GetDashboardAsync(ct, from, to, interval, status, includeCustomerNames);
         })!;
 
     [HttpGet]
     public async Task<IActionResult> Index(CancellationToken ct, DateTime? from = null, DateTime? to = null, string interval = "day", OrderStatus? status = null)
     {
         ViewData["Title"] = "Panel de administración";
-        try { return View(await Load(from, to, interval, status, ct)); }
+        try
+        {
+            var canReadCustomerData = (User.IsInRole(StoreRoles.Owner) || User.IsInRole(StoreRoles.Developer)) &&
+                (await authorization.AuthorizeAsync(User, null, StorePermissions.OrdersView)).Succeeded;
+            var data = await Load(from, to, interval, status, ct, canReadCustomerData);
+            if (canReadCustomerData)
+                await audit.CustomerDataAccessAsync(null, "CustomerData.DashboardViewed", ct);
+            return View(data);
+        }
         catch (BusinessRuleException ex) { return BadRequest(ex.Message); }
     }
 

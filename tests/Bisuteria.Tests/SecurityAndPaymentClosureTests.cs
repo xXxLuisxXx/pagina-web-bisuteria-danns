@@ -48,7 +48,9 @@ public partial class AuditTests
     {
         var marker = "Private" + Guid.NewGuid().ToString("N");
         var email = marker + "@example.test";
+        var dashboardDay = new DateTime(2035, 1, role == StoreRoles.Operator ? 1 : role == StoreRoles.Owner ? 2 : 3);
         string number;
+        int productId;
         using (var scope = f.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -56,11 +58,15 @@ public partial class AuditTests
             {
                 OrderNumber = "SEC-" + Guid.NewGuid().ToString("N")[..20], CustomerName = marker,
                 CustomerEmail = email, CustomerPhone = "2025550100", AddressLine1 = "Dirección ficticia privada",
-                City = "Manta", Province = "Manabí", DeliveryMethod = DeliveryMethod.Shipping
+                City = "Manta", Province = "Manabí", DeliveryMethod = DeliveryMethod.Shipping,
+                CreatedAt = Bisuteria.Application.Services.SalesCriteria.Utc(dashboardDay.AddHours(12))
             };
+            var product = new Product { Name = "Producto de búsqueda ficticio", Slug = Guid.NewGuid().ToString("N"), Sku = marker, Price = 10m, Stock = 1, CategoryId = f.CategoryId, IsActive = true };
             db.Add(order);
+            db.Add(product);
             await db.SaveChangesAsync();
             number = order.OrderNumber;
+            productId = product.Id;
         }
 
         using var staff = await f.Login(role);
@@ -82,6 +88,20 @@ public partial class AuditTests
         Assert.Equal(HttpStatusCode.OK, listing.StatusCode);
         var listingHtml = await listing.Content.ReadAsStringAsync();
         Assert.Equal(canReadCustomer, listingHtml.Contains(email, StringComparison.Ordinal));
+        var globalByNumber = await staff.GetStringAsync("/Admin/Search?q=" + number);
+        Assert.Contains("/Admin/Orders/Details?orderNumber=" + number, globalByNumber);
+        Assert.Equal(canReadCustomer, globalByNumber.Contains(marker, StringComparison.Ordinal));
+        var globalByCustomer = await staff.GetStringAsync("/Admin/Search?q=" + marker);
+        Assert.Equal(canReadCustomer, globalByCustomer.Contains("/Admin/Orders/Details?orderNumber=" + number, StringComparison.Ordinal));
+        Assert.Contains(role == StoreRoles.Operator ? "href=\"/Admin/Inventory\"" : "href=\"/Admin/Products/Edit/" + productId + "\"", globalByCustomer);
+        if (role == StoreRoles.Operator) Assert.DoesNotContain("/Admin/Products/Edit/" + productId, globalByCustomer);
+
+        var dashboardPath = "/Admin?from=" + dashboardDay.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + "&to=" + dashboardDay.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        // La lectura privilegiada prepara una entrada de caché antes de visitar con el otro rol.
+        using (var cacheWarmer = await f.Login(StoreRoles.Owner))
+            Assert.Contains(marker, await cacheWarmer.GetStringAsync(dashboardPath));
+        var dashboardHtml = await staff.GetStringAsync(dashboardPath);
+        Assert.Equal(canReadCustomer, dashboardHtml.Contains(marker, StringComparison.Ordinal));
         if (!canReadCustomer)
         {
             var privateSearch = await staff.GetStringAsync("/Admin/Orders?search=" + marker);
@@ -93,6 +113,63 @@ public partial class AuditTests
             var db = verify.ServiceProvider.GetRequiredService<AppDbContext>();
             Assert.True(await db.Set<AuditLog>().AnyAsync(entry => entry.Action == "CustomerData.OrderDetailsViewed" && entry.ActorRole.Contains(role)));
             Assert.True(await db.Set<AuditLog>().AnyAsync(entry => entry.Action == "CustomerData.OrderListViewed" && entry.ActorRole.Contains(role)));
+            Assert.True(await db.Set<AuditLog>().AnyAsync(entry => entry.Action == "CustomerData.OrderSearchViewed" && entry.ActorRole.Contains(role)));
+            Assert.True(await db.Set<AuditLog>().AnyAsync(entry => entry.Action == "CustomerData.DashboardViewed" && entry.ActorRole.Contains(role)));
+        }
+    }
+
+    [Fact]
+    public async Task GlobalSearchDoesNotReturnOrdersWhenOrderViewPermissionIsRevoked()
+    {
+        string number;
+        int grantId;
+        int inventoryGrantId;
+        using (var scope = f.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var order = new Order
+            {
+                OrderNumber = "SRC-" + Guid.NewGuid().ToString("N")[..20], CustomerName = "Cliente de búsqueda ficticio",
+                CustomerEmail = "search@example.test", CustomerPhone = "2025550100", DeliveryMethod = DeliveryMethod.Pickup
+            };
+            var grant = await db.RolePermissions.SingleAsync(item => item.RoleName == StoreRoles.Operator && item.Permission == StorePermissions.OrdersView);
+            grantId = grant.Id;
+            inventoryGrantId = await db.RolePermissions.Where(item => item.RoleName == StoreRoles.Operator && item.Permission == StorePermissions.InventoryAdjust)
+                .Select(item => item.Id).SingleAsync();
+            grant.Permission = "AuditRevoked." + Guid.NewGuid().ToString("N");
+            db.Add(order);
+            db.Add(new Product { Name = "Producto restringido ficticio", Slug = Guid.NewGuid().ToString("N"), Sku = order.OrderNumber, Price = 10m, Stock = 1, CategoryId = f.CategoryId, IsActive = true });
+            await db.SaveChangesAsync();
+            number = order.OrderNumber;
+        }
+        try
+        {
+            using var staff = await f.Login(StoreRoles.Operator);
+            var response = await staff.GetAsync("/Admin/Search?q=" + number);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var html = await response.Content.ReadAsStringAsync();
+            Assert.DoesNotContain("/Admin/Orders/Details?orderNumber=" + number, html);
+            Assert.Contains("Producto restringido ficticio", html);
+            Assert.Contains("href=\"/Admin/Inventory\"", html);
+            Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync("/Admin/Orders")).StatusCode);
+            using (var scope = f.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var inventoryGrant = await db.RolePermissions.SingleAsync(item => item.Id == inventoryGrantId);
+                inventoryGrant.Permission = "AuditRevoked." + Guid.NewGuid().ToString("N");
+                await db.SaveChangesAsync();
+            }
+            Assert.DoesNotContain("Producto restringido ficticio", await staff.GetStringAsync("/Admin/Search?q=" + number));
+        }
+        finally
+        {
+            using var restore = f.Services.CreateScope();
+            var db = restore.ServiceProvider.GetRequiredService<AppDbContext>();
+            var grant = await db.RolePermissions.SingleAsync(item => item.Id == grantId);
+            grant.Permission = StorePermissions.OrdersView;
+            var inventoryGrant = await db.RolePermissions.SingleAsync(item => item.Id == inventoryGrantId);
+            inventoryGrant.Permission = StorePermissions.InventoryAdjust;
+            await db.SaveChangesAsync();
         }
     }
 

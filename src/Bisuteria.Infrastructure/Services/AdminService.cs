@@ -36,8 +36,8 @@ public partial class AdminService : IAdminService
         _orderService = orderService;
     }
 
-    public Task<DashboardStats> GetDashboardAsync(CancellationToken ct = default, DateTime? from = null, DateTime? to = null, string interval = "day", OrderStatus? status = null)
-        => BuildDashboardAsync(from, to, interval, status, ct);
+    public Task<DashboardStats> GetDashboardAsync(CancellationToken ct = default, DateTime? from = null, DateTime? to = null, string interval = "day", OrderStatus? status = null, bool includeCustomerNames = true)
+        => BuildDashboardAsync(from, to, interval, status, ct, includeCustomerNames);
 
     public Task<int> AddStockAsync(int productId, int quantity, string reason, string? createdBy, CancellationToken ct = default)
         => _unitOfWork.InTransactionAsync(() => AddStockCoreAsync(productId, quantity, reason, createdBy, ct), ct);
