@@ -1,6 +1,8 @@
 // Genera una hoja pequeña con los iconos realmente usados por las vistas y el JavaScript del sitio.
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const { createHash } = require('node:crypto');
 
 const root = path.resolve(__dirname, '../..');
 const webRoot = path.join(root, 'src', 'Bisuteria.Web');
@@ -44,20 +46,30 @@ async function main() {
   const missing = [...usedIcons].filter(name => !iconCodes.has(name)).sort();
   if (missing.length) throw new Error(`Bootstrap Icons no reconoce: ${missing.join(', ')}`);
 
-  const fontPaths = [...vendorCss.matchAll(/url\("([^"]+\.woff2?\?[^\"]+)"\)/g)].map(match => match[1]);
-  const woff2Path = fontPaths.find(font => font.endsWith('.woff2?dd67030699838ea613ee6dbda90effa6'));
-  const woffPath = fontPaths.find(font => font.endsWith('.woff?dd67030699838ea613ee6dbda90effa6'));
-  if (!woff2Path || !woffPath) throw new Error('No se encontraron las fuentes WOFF2/WOFF versionadas del paquete original.');
+  const fontDirectory = path.join(webRoot, 'wwwroot', 'fonts');
+  const fontOutput = path.join(fontDirectory, 'bootstrap-icons-subset.woff2');
+  const vendorFont = path.join(webRoot, 'wwwroot', 'lib', 'bootstrap-icons', 'fonts', 'bootstrap-icons.woff2');
+  await fs.mkdir(fontDirectory, { recursive: true });
+  const python = process.env.FONTTOOLS_PYTHON || 'python';
+  const codes = [...usedIcons].map(name => iconCodes.get(name));
+  const subset = spawnSync(python, ['-m', 'fontTools.subset', vendorFont,
+    `--unicodes=${codes.join(',')}`, '--flavor=woff2', `--output-file=${fontOutput}`, '--no-recalc-timestamp'], { encoding: 'utf8' });
+  if (subset.status !== 0) throw new Error('Instala las herramientas opcionales de requirements-fonts.txt y configura FONTTOOLS_PYTHON. ' + (subset.stderr || subset.error?.message || ''));
+  const fontBytes = await fs.readFile(fontOutput);
+  const hash = createHash('sha256').update(fontBytes).digest('hex').slice(0, 32);
+  const verified = spawnSync(python, ['-c',
+    'import sys; from fontTools.ttLib import TTFont; codes={int(x,16) for x in sys.argv[2].split(",")}; font=TTFont(sys.argv[1]); assert codes <= set(font.getBestCmap()), "Faltan glifos"', fontOutput, codes.join(',')], { encoding: 'utf8' });
+  if (verified.status !== 0) throw new Error('El subconjunto no contiene todos los glifos: ' + verified.stderr);
   const output = [
     '/*! Bootstrap Icons v1.11.3; subconjunto de iconos usados por Bisutería Danns. MIT: https://github.com/twbs/icons/blob/v1.11.3/LICENSE */',
-    `@font-face{font-display:swap;font-family:bootstrap-icons;font-style:normal;font-weight:400;src:url("../lib/bootstrap-icons/${woff2Path}") format("woff2"),url("../lib/bootstrap-icons/${woffPath}") format("woff")}`,
+    `@font-face{font-display:swap;font-family:bootstrap-icons;font-style:normal;font-weight:400;src:url("../fonts/bootstrap-icons-subset.woff2?${hash}") format("woff2")}`,
     '.bi::before,[class*=" bi-"]::before,[class^=bi-]::before{display:inline-block;font-family:bootstrap-icons!important;font-style:normal;font-weight:400!important;font-variant:normal;text-transform:none;line-height:1;vertical-align:-.125em;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}',
     ...[...usedIcons].sort().map(name => `.${name}::before{content:"\\${iconCodes.get(name)}"}`)
   ].join('');
 
   await fs.writeFile(outputPath, `${output}\n`, 'utf8');
   const outputBytes = Buffer.byteLength(output);
-  console.log(JSON.stringify({ iconCount: usedIcons.size, stylesheetBytes: outputBytes, vendorStylesheetBytes: Buffer.byteLength(vendorCss) }, null, 2));
+  console.log(JSON.stringify({ iconCount: usedIcons.size, stylesheetBytes: outputBytes, vendorStylesheetBytes: Buffer.byteLength(vendorCss), fontBytes: fontBytes.length, vendorFontBytes: (await fs.stat(vendorFont)).size }, null, 2));
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1; });
