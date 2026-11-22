@@ -20,6 +20,7 @@ public class OrderController : Controller
     }
 
     [HttpGet]
+    [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
     public async Task<IActionResult> Index(CancellationToken ct)
     {
         ViewData["Title"] = "Mis pedidos";
@@ -32,6 +33,7 @@ public class OrderController : Controller
     }
 
     [HttpGet]
+    [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
     public async Task<IActionResult> Details(string orderNumber, CancellationToken ct)
     {
         ViewData["Title"] = "Detalle del pedido";
@@ -41,6 +43,10 @@ public class OrderController : Controller
         var canViewAll = (await _authorization.AuthorizeAsync(User, null, StorePermissions.OrdersView)).Succeeded;
         if (order is null || (order.UserId != userId && !canViewAll))
             return NotFound();
+
+        // El panel aplica enmascarado por rol y registra el acceso de personal a datos del cliente.
+        if (order.UserId != userId)
+            return RedirectToAction("Details", "Orders", new { area = "Admin", orderNumber });
 
         return View(order);
     }

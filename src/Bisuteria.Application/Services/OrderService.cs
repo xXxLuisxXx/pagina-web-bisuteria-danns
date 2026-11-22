@@ -235,7 +235,7 @@ public class OrderService : IOrderService
         return orders.Select(EntityMappings.ToOrder).ToList();
     }
 
-    public async Task<PaginatedOrdersResult> GetPagedAsync(int page, int pageSize, OrderStatus? status = null, string? search = null, CancellationToken ct = default, string? attention = null)
+    public async Task<PaginatedOrdersResult> GetPagedAsync(int page, int pageSize, OrderStatus? status = null, string? search = null, CancellationToken ct = default, string? attention = null, bool searchCustomerData = true)
     {
         var q = LoadOrderQuery();
 
@@ -259,9 +259,8 @@ public class OrderService : IOrderService
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim();
-            q = q.Where(o => o.OrderNumber.Contains(term) ||
-                             o.CustomerName.Contains(term) ||
-                             o.CustomerEmail.Contains(term));
+            q = q.Where(o => o.OrderNumber.Contains(term) || searchCustomerData &&
+                             (o.CustomerName.Contains(term) || o.CustomerEmail.Contains(term)));
         }
 
         var total = await q.CountAsync(ct);
@@ -335,6 +334,8 @@ public class OrderService : IOrderService
 
         if (!OrderTransitions.AllowsPayment(order.Status, order.PaymentStatus, status)) return false;
         if (order.ShippingToConfirm && status is PaymentStatus.Paid or PaymentStatus.PartiallyPaid) return false;
+        // Un reenvío no debe reescribir los importes del abono y del saldo ya registrados.
+        if (order.PaymentStatus == status) return true;
         var recordingBalancePayment = order.PaymentStatus == PaymentStatus.PartiallyPaid && status == PaymentStatus.Paid;
         order.PaymentStatus = status;
         if (recordingBalancePayment)

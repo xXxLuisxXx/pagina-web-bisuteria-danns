@@ -180,8 +180,10 @@
             @if (!Model.ShippingToConfirm)
             {
                 var depositAmount = Bisuteria.Application.Services.Pricing.CalculateDeposit(Model.Total);
+                var balanceAmount = Model.Status == OrderStatus.Cancelled || Model.PaymentStatus is PaymentStatus.Paid or PaymentStatus.Refunded
+                    ? 0m : Model.PaymentStatus == PaymentStatus.PartiallyPaid ? Math.Max(0m, Model.Total - depositAmount) : Model.Total;
                 <p class="mb-2"><strong>Abono inicial (50%):</strong> @depositAmount.ToString("C")</p>
-                <p class="mb-2"><strong>Saldo restante:</strong> @Math.Max(0m, Model.Total - depositAmount).ToString("C")</p>
+                <p class="mb-2"><strong>Saldo restante:</strong> @balanceAmount.ToString("C")</p>
             }
             @if (Model.PaymentStatus == PaymentStatus.Pending && Model.PaymentMethod == PaymentMethod.CashOnDelivery)
             {

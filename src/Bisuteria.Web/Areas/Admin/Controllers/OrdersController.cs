@@ -45,7 +45,13 @@ public class OrdersController : AdminBaseController
         if (requiredPermission is null) return BadRequest("Filtro de atención no válido.");
         if (!(await _authorization.AuthorizeAsync(User, null, requiredPermission)).Succeeded) return Forbid();
         ViewData["Title"] = "Pedidos";
-        var result = await _orders.GetPagedAsync(page, 15, status, search, ct, attention);
+        var canReadCustomerData = User.IsInRole(StoreRoles.Developer) || User.IsInRole(StoreRoles.Owner);
+        ViewBag.CanSearchCustomerData = canReadCustomerData;
+        var result = await _orders.GetPagedAsync(page, 15, status, search, ct, attention, searchCustomerData: canReadCustomerData);
+        if (canReadCustomerData)
+            await _audit.CustomerDataAccessAsync(null, "CustomerData.OrderListViewed", ct);
+        else
+            foreach (var order in result.Items) HideCustomerData(order);
         ViewBag.Search = search;
         ViewBag.Status = status;
         ViewBag.Attention = attention;
@@ -78,18 +84,7 @@ public class OrdersController : AdminBaseController
         }
         else
         {
-            order.CustomerName = "Datos reservados";
-            order.CustomerEmail = "Oculto";
-            order.CustomerPhone = "Oculto";
-            order.AddressLine1 = "Oculta";
-            order.AddressLine2 = null;
-            order.DeliverySector = "Datos reservados";
-            order.DeliveryZoneName = "Datos reservados";
-            order.City = "Oculta";
-            order.Province = "Oculta";
-            order.Observations = null;
-            order.GiftRecipientName = null;
-            order.GiftMessage = null;
+            HideCustomerData(order);
         }
 
         ViewBag.Statuses = Enum.GetValues<OrderStatus>().Where(s => OrderTransitions.Allows(order.Status, s, order.PaymentStatus)).ToArray();
@@ -232,4 +227,20 @@ public class OrdersController : AdminBaseController
 
     private string GetAuditRole() => User.IsInRole(StoreRoles.Developer) ? StoreRoles.Developer
         : User.IsInRole(StoreRoles.Owner) ? StoreRoles.Owner : StoreRoles.LegacyAdmin;
+
+    private static void HideCustomerData(Bisuteria.Application.DTOs.Orders.OrderDto order)
+    {
+        order.CustomerName = "Datos reservados";
+        order.CustomerEmail = "Oculto";
+        order.CustomerPhone = "Oculto";
+        order.AddressLine1 = "Oculta";
+        order.AddressLine2 = null;
+        order.DeliverySector = "Datos reservados";
+        order.DeliveryZoneName = "Datos reservados";
+        order.City = "Oculta";
+        order.Province = "Oculta";
+        order.Observations = null;
+        order.GiftRecipientName = null;
+        order.GiftMessage = null;
+    }
 }

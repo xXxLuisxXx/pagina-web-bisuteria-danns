@@ -5,7 +5,7 @@
     <form asp-action="Index" method="get" class="d-flex gap-2">
         <input type="hidden" name="attention" value="@ViewBag.Attention" />
         <label class="visually-hidden" for="order-search">Buscar pedidos</label>
-        <input id="order-search" type="search" name="search" class="form-control" placeholder="Número, cliente o correo..." value="@ViewBag.Search" />
+        <input id="order-search" type="search" name="search" class="form-control" placeholder="@(ViewBag.CanSearchCustomerData is true ? "Número, cliente o correo..." : "Número de pedido...")" value="@ViewBag.Search" />
         <button class="btn btn-outline-secondary" type="submit" aria-label="Buscar pedidos"><i class="bi bi-search" aria-hidden="true"></i></button>
     </form>
 </div>

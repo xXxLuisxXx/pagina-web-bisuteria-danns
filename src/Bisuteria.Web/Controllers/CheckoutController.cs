@@ -147,6 +147,7 @@ public class CheckoutController : Controller
     }
 
     [HttpGet]
+    [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
     public async Task<IActionResult> Confirmation(string orderNumber, string? accessToken, CancellationToken ct)
     {
         ViewData["Title"] = "Solicitud de pedido";
@@ -161,6 +162,9 @@ public class CheckoutController : Controller
         var canViewAll = (await _authorization.AuthorizeAsync(User, null, StorePermissions.OrdersView)).Succeeded;
         if (!canViewAll && !isOwner && !isCurrentGuestOrder && !hasGuestToken)
             return Challenge();
+
+        if (!isOwner && !isCurrentGuestOrder && !hasGuestToken)
+            return RedirectToAction("Details", "Orders", new { area = "Admin", orderNumber });
 
         Response.Headers.CacheControl = "no-store";
         Response.Headers["Referrer-Policy"] = "no-referrer";
