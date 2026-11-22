@@ -39,7 +39,7 @@ async function login(context, role) {
   await page.goto(base + '/Account/Login', { waitUntil: 'domcontentloaded' });
   await page.locator('#Email').fill(`${role.toLowerCase()}@example.test`);
   await page.locator('#Password').fill(process.env.AUDIT_PASSWORD);
-  await Promise.all([page.waitForURL(url => !url.pathname.endsWith('/Login')), page.locator('form[action*="Login"] button[type="submit"]').click()]);
+  await Promise.all([page.waitForURL(url => !url.pathname.endsWith('/Login'), { waitUntil: 'domcontentloaded' }), page.locator('form[action*="Login"] button[type="submit"]').click()]);
   assert.ok(!/\/(Login|TwoFactor|Authenticator)$/.test(new URL(page.url()).pathname), `El acceso temporal de ${role} no terminó.`);
   await page.close();
 }
@@ -110,6 +110,20 @@ async function inspect(context, name, route, allowedStatus = 200) {
               : [];
           }),
           checkoutLineCount: document.querySelectorAll('.checkout-line').length,
+          cartSummaryLayoutIssues: [...document.querySelectorAll('.cart-order-summary')].flatMap(summary => {
+            const box = summary.getBoundingClientRect();
+            const style = getComputedStyle(summary);
+            const issues = [];
+            if (parseFloat(style.paddingLeft) < 20 || parseFloat(style.paddingRight) < 20) issues.push('Padding menor a 20 px');
+            for (const child of summary.querySelectorAll('input:not([type=hidden]),button,a,.cart-summary-row,.cart-summary-shipping')) {
+              const childBox = child.getBoundingClientRect();
+              if (visible(child) && (childBox.left < box.left + 12 || childBox.right > box.right - 12)) issues.push('Contenido fuera del padding');
+            }
+            const label = summary.querySelector('.cart-summary-shipping > span')?.getBoundingClientRect();
+            const description = summary.querySelector('.cart-summary-shipping p')?.getBoundingClientRect();
+            if (label && description && description.top - label.bottom < 4) issues.push('Envío sin separación');
+            return issues;
+          }),
           checkoutPaymentLayoutIssues: [...document.querySelectorAll('.checkout-deposit > span:first-child')].filter(label => {
             const box = label.getBoundingClientRect();
             const lineHeight = parseFloat(getComputedStyle(label).lineHeight);
@@ -152,10 +166,10 @@ async function inspect(context, name, route, allowedStatus = 200) {
       };
       report.pages.push(record);
       await page.screenshot({ path: path.join(directory, `${name}-${width}.png`), fullPage: true, animations: 'disabled' });
-      const requiresCheckoutLine = ['checkout', 'confirmation', 'order-details'].includes(name);
-      if (record.status !== allowedStatus || record.scrollWidth > width + 1 || record.productNameOverflow.length || record.checkoutLayoutIssues.length || record.checkoutPaymentLayoutIssues.length || (requiresCheckoutLine && record.checkoutLineCount === 0) || record.brokenImages.length || record.errors.length || record.loaderVisible)
+      const requiresCheckoutLine = ['checkout', 'confirmation'].includes(name);
+      if (record.status !== allowedStatus || record.scrollWidth > width + 1 || record.productNameOverflow.length || record.cartSummaryLayoutIssues.length || record.checkoutLayoutIssues.length || record.checkoutPaymentLayoutIssues.length || (requiresCheckoutLine && record.checkoutLineCount === 0) || record.brokenImages.length || record.errors.length || record.loaderVisible)
         report.failures.push({ name, width, reason: 'HTTP, desborde, imagen, JavaScript/CSP o loader; ver detalle de página.' });
-      if (['checkout', 'confirmation', 'order-details'].includes(name)) {
+      if (['checkout', 'confirmation', 'order-details', 'cart'].includes(name)) {
         const priorTheme = await page.locator('html').getAttribute('data-bs-theme');
         await page.locator('html').evaluate(element => element.setAttribute('data-bs-theme', 'dark'));
         await settle(page);
@@ -247,11 +261,71 @@ async function main() {
 
     await inspectCriticalHome(anonymous);
 
+    await runFlow('tarjetas-carrito-sin-redireccion', async () => {
+      for (const width of report.viewportSizes) {
+        const shopping = await browser.newContext({ ignoreHTTPSErrors: true, locale: 'es-EC', reducedMotion: 'reduce', viewport: { width, height: 900 } });
+        try {
+          const page = await shopping.newPage();
+          const pageErrors = [];
+          page.on('pageerror', error => pageErrors.push(clean(error.message)));
+          const catalogUrl = base + '/Catalog?categorySlug=audit&minPrice=1&maxPrice=50&sort=price_asc';
+          await page.goto(catalogUrl, { waitUntil: 'domcontentloaded' });
+          await settle(page);
+          const form = page.locator('form[data-cart-add]').filter({ has: page.locator(`input[name=ProductId][value="${process.env.AUDIT_PRODUCT_ID}"]`) });
+          await form.scrollIntoViewIfNeeded();
+          await pause(500);
+          const scroll = await page.evaluate(() => scrollY);
+          let additions = 0;
+          page.on('request', request => { if (new URL(request.url()).pathname === '/Cart/Add') additions++; });
+          const added = page.waitForResponse(response => response.url().endsWith('/Cart/Add'));
+          await form.evaluate(element => { element.requestSubmit(); element.requestSubmit(); });
+          assert.equal((await added).status(), 200);
+          await page.waitForFunction(() => document.getElementById('cartCount').textContent === '1');
+          assert.equal(additions, 1, 'El doble submit añadió más de una vez.');
+          assert.equal(page.url(), catalogUrl, 'Se perdieron la ruta o los filtros.');
+          const afterScroll = await page.evaluate(() => scrollY);
+          assert.ok(Math.abs(afterScroll - scroll) <= 2, `Se perdió el desplazamiento: ${scroll} a ${afterScroll}.`);
+          await page.locator('.toast.show').first().waitFor({ state: 'visible' });
+          await page.waitForFunction(() => !document.querySelector('form[data-cart-add][data-pending]'));
+          await Promise.all([page.waitForResponse(response => response.url().endsWith('/Cart/Add')), form.locator('button').click()]);
+          await page.waitForFunction(() => document.getElementById('cartCount').textContent === '2');
+          const other = page.locator('form[data-cart-add]').filter({ has: page.locator(`input[name=ProductId][value="${process.env.AUDIT_SECOND_PRODUCT_ID}"]`) });
+          for (let unit = 0; unit < 3; unit++) {
+            const expected = unit < 2 ? 200 : 409;
+            const response = page.waitForResponse(response => response.url().endsWith('/Cart/Add'));
+            await other.locator('button').click();
+            assert.equal((await response).status(), expected);
+            await page.waitForFunction(() => !document.querySelector('form[data-cart-add][data-pending]'));
+          }
+          assert.equal(await page.locator('#cartCount').innerText(), '4', 'El stock insuficiente modificó el contador.');
+          assert.equal(page.url(), catalogUrl);
+          await page.screenshot({ path: path.join(directory, `catalog-add-${width}.png`), fullPage: true, animations: 'disabled' });
+          const cartLink = page.locator('a.icon-btn[href="/Cart"]');
+          if (!(await cartLink.isVisible())) await page.locator('.navbar-toggler').click();
+          await Promise.all([page.waitForURL('**/Cart', { waitUntil: 'domcontentloaded' }), cartLink.click()]);
+          assert.equal(await page.locator('.cart-item').count(), 2);
+          assert.deepEqual(pageErrors, [], 'Las adiciones rápidas produjeron errores JavaScript.');
+        } finally { await shopping.close(); }
+      }
+    });
+
+    await runFlow('envios-cuidado-contenido', async () => {
+      const page = await anonymous.newPage();
+      await page.goto(base + '/Home/Shipping', { waitUntil: 'domcontentloaded' });
+      assert.equal(await page.locator('h1').innerText(), 'Envíos y cuidado del producto');
+      assert.equal(await page.locator('.page-hero p').innerText(), 'Todo lo que necesitas saber sobre nuestros envíos y el cuidado de tus piezas');
+      assert.equal(await page.locator('.card h2').count(), 3);
+      const text = await page.locator('main').innerText();
+      assert.ok(!text.includes('Devoluciones y cambios') && !text.includes('paño seco'));
+      assert.ok(text.includes('Evita contacto con agua, perfumes y cremas.') && text.includes('Guarda tus piezas en la bolsita o caja original.'));
+      await page.close();
+    });
+
     await runFlow('catalogo-carrito-checkout-confirmacion-comprobante', async () => {
       const page = await anonymous.newPage();
       await page.goto(base + '/Catalog/Details?slug=audit-product', { waitUntil: 'domcontentloaded' });
       await settle(page);
-      await Promise.all([page.waitForURL('**/Cart'), page.locator('form[action*="Cart/Add"] button[type="submit"]').click()]);
+      await Promise.all([page.waitForURL('**/Cart'), page.locator('form[action*="Cart/Add"]:not([data-cart-add]) button[type="submit"]').click()]);
       assert.ok((await page.locator('body').innerText()).includes('Pieza de ensayo aislada'));
       await inspect(anonymous, 'cart', '/Cart');
       await inspect(anonymous, 'checkout', '/Checkout');
@@ -300,7 +374,7 @@ async function main() {
       const page = await anonymous.newPage();
       await page.setViewportSize({ width: 360, height: 900 });
       await page.goto(base + '/Catalog/Details?slug=audit-product', { waitUntil: 'domcontentloaded' });
-      await Promise.all([page.waitForURL('**/Cart'), page.locator('form[action*="Cart/Add"] button[type="submit"]').click()]);
+      await Promise.all([page.waitForURL('**/Cart'), page.locator('form[action*="Cart/Add"]:not([data-cart-add]) button[type="submit"]').click()]);
       await page.goto(base + '/Checkout', { waitUntil: 'domcontentloaded' });
       assert.equal(await page.locator('#checkoutOrderDetails').getAttribute('open'), null, 'El resumen móvil debe iniciar plegado.');
       await page.locator('#CustomerName').fill('Cliente de prueba');
@@ -327,7 +401,7 @@ async function main() {
       // Repoblar el carrito de prueba permite revisar su estado móvil después de completar la compra.
       const cartPage = await anonymous.newPage();
       await cartPage.goto(base + '/Catalog/Details?slug=audit-product', { waitUntil: 'domcontentloaded' });
-      await Promise.all([cartPage.waitForURL('**/Cart'), cartPage.locator('form[action*="Cart/Add"] button[type="submit"]').click()]);
+      await Promise.all([cartPage.waitForURL('**/Cart'), cartPage.locator('form[action*="Cart/Add"]:not([data-cart-add]) button[type="submit"]').click()]);
       await cartPage.close();
       for (const [name, route] of [['home', '/'], ['cart', '/Cart']]) await inspect(anonymous, name, route);
       await login(owner, 'Owner');

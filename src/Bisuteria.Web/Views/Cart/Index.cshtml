@@ -1,4 +1,7 @@
 @model CartDto
+@section Styles {
+    <link rel="stylesheet" href="~/css/cart-summary.css" asp-append-version="true" />
+}
 
 <section class="page-hero">
     <div class="container">
@@ -21,8 +24,8 @@
     }
     else
     {
-        <div class="row g-4">
-            <div class="col-lg-8">
+        <div class="row g-4 cart-layout">
+            <div class="col-lg-7">
                 <div class="d-flex flex-column gap-3">
                     @foreach (var item in Model.Items)
                     {
@@ -73,12 +76,12 @@
                 </div>
             </div>
 
-            <div class="col-lg-4">
-                <div class="cart-summary card shadow-sm">
-                    <h5 class="mb-3">Resumen del pedido</h5>
-                    <div class="d-flex justify-content-between mb-2">
-                        <span>Subtotal (@Model.TotalItems artículo(s))</span>
-                        <strong>@Model.Subtotal.ToString("C")</strong>
+            <div class="col-lg-5">
+                <section class="cart-summary cart-order-summary card shadow-sm" aria-labelledby="cart-summary-title">
+                    <h2 id="cart-summary-title" class="fs-4">Resumen del pedido</h2>
+                    <div class="cart-summary-row">
+                        <span>Subtotal <span class="small text-muted">(@Model.TotalItems artículo(s))</span></span>
+                        <strong class="cart-summary-amount">@Model.Subtotal.ToString("C")</strong>
                     </div>
 
                     @if (!string.IsNullOrWhiteSpace(Model.CouponCode))
@@ -90,37 +93,37 @@
                                 <button class="btn btn-sm btn-link text-danger p-0" type="submit" aria-label="Quitar cupón"><i class="bi bi-x" aria-hidden="true"></i></button>
                             </form>
                         </div>
-                        <div class="d-flex justify-content-between mb-2 text-success">
+                        <div class="cart-summary-row text-success">
                             <span>Descuento</span>
-                            <strong>-@Model.Discount.ToString("C")</strong>
+                            <strong class="cart-summary-amount">-@Model.Discount.ToString("C")</strong>
                         </div>
                     }
                     else
                     {
-                        <form asp-controller="Cart" asp-action="ApplyCoupon" method="post" class="coupon-form mb-3">
+                        <form asp-controller="Cart" asp-action="ApplyCoupon" method="post" class="coupon-form cart-coupon-form">
                             @Html.AntiForgeryToken()
-                            <div class="input-group">
-                                <label class="visually-hidden" for="cart-coupon">Código del cupón</label>
-                                <input id="cart-coupon" type="text" name="Code" class="form-control" placeholder="¿Tienes un cupón?" maxlength="30" />
+                            <label class="form-label" for="cart-coupon">¿Tienes un cupón?</label>
+                            <div class="cart-coupon-controls">
+                                <input id="cart-coupon" type="text" name="Code" class="form-control" placeholder="Código del cupón" maxlength="30" />
                                 <button class="btn btn-outline-brand" type="submit">Aplicar</button>
                             </div>
                         </form>
                     }
 
-                    <div class="d-flex justify-content-between mb-2">
-                        <span>Envío</span>
-                        <strong class="text-muted">Se calcula al seleccionar el sector de entrega</strong>
+                    <div class="cart-summary-shipping">
+                        <span class="fw-semibold">Envío</span>
+                        <p class="text-muted mb-0">Se calcula al seleccionar el sector de entrega</p>
                     </div>
                     <hr>
-                    <div class="d-flex justify-content-between align-items-center mb-4">
+                    <div class="cart-summary-row cart-summary-total">
                         <span class="fs-5">Total</span>
-                        <strong class="fs-4 text-gold">@Model.Total.ToString("C")</strong>
+                        <strong class="cart-summary-amount fs-4 text-gold">@Model.Total.ToString("C")</strong>
                     </div>
-                    <a class="btn btn-brand btn-lg w-100" asp-controller="Checkout" asp-action="Index">
+                    <a class="btn btn-brand btn-lg w-100 cart-checkout-button" asp-controller="Checkout" asp-action="Index">
                         <i class="bi bi-lock me-2"></i>Finalizar compra
                     </a>
                     <p class="small text-muted text-center mt-3 mb-0"><i class="bi bi-shield-check me-1"></i>Revisa tus datos antes de confirmar</p>
-                </div>
+                </section>
             </div>
         </div>
     }

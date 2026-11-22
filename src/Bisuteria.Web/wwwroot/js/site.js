@@ -165,9 +165,11 @@
             '</div>';
         el.querySelector('.toast-message').textContent = message;
         container.appendChild(el);
-        var toast = new bootstrap.Toast(el, { delay: 3500 });
+        // Permite reemplazar avisos consecutivos sin callbacks de transición sobre elementos retirados.
+        var toast = new bootstrap.Toast(el, { delay: 3500, animation: false });
         toast.show();
         el.addEventListener('hidden.bs.toast', function () { el.remove(); });
+        return el;
     };
 
     // ---------- Galería de thumbs en detalle ----------

@@ -24,6 +24,7 @@ public sealed class CartManager
 {
     private const string SessionKey = "cart_items";
     private const string CouponKey = "cart_coupon";
+    private const string AddRequestsKey = "cart_add_requests";
 
     private readonly IHttpContextAccessor _http;
     private readonly ICatalogService _catalog;
@@ -187,6 +188,26 @@ public sealed class CartManager
     }
 
     public Task<int> CountAsync() => Task.FromResult(Items.Sum(i => i.Quantity));
+
+    public string? GetAdditionFingerprint(Guid requestId)
+        => ReadAdditionRequests().GetValueOrDefault(requestId.ToString("N"));
+
+    public void RecordAddition(Guid requestId, string fingerprint)
+    {
+        var requests = ReadAdditionRequests();
+        // La sesión conserva solo las últimas acciones, sin datos personales ni formularios completos.
+        while (requests.Count >= 50) requests.Remove(requests.Keys.First());
+        requests[requestId.ToString("N")] = fingerprint;
+        _http.HttpContext!.Session.SetString(AddRequestsKey, JsonSerializer.Serialize(requests));
+    }
+
+    private Dictionary<string, string> ReadAdditionRequests()
+    {
+        var json = _http.HttpContext?.Session.GetString(AddRequestsKey);
+        if (string.IsNullOrEmpty(json)) return new();
+        try { return JsonSerializer.Deserialize<Dictionary<string, string>>(json) ?? new(); }
+        catch (JsonException) { return new(); }
+    }
 
     public Task<CouponValidationResult> ValidateCouponAsync(string code, decimal subtotal, CancellationToken ct = default)
         => _coupons.ValidateAsync(code, subtotal, ct);

@@ -12,5 +12,10 @@ public class CartAddViewModel
     [Range(1, 50, ErrorMessage = "Cantidad inválida.")]
     public int Quantity { get; set; } = 1;
 
+    public Guid? RequestId { get; set; }
+
+    [StringLength(2048)]
+    public string? ReturnUrl { get; set; }
+
     public CustomizationInputDto Customization { get; set; } = new();
 }

@@ -34,14 +34,29 @@ public class CartController : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Add(CartAddViewModel model, CancellationToken ct)
     {
-        if (!ModelState.IsValid)
+        var json = Request.Headers.Accept.Any(value => value?.Contains("application/json", StringComparison.OrdinalIgnoreCase) == true);
+        IActionResult Failure(string message, int status = StatusCodes.Status400BadRequest)
         {
-            TempData["Error"] = "Verifica el producto y la cantidad (entre 1 y 50).";
-            return RedirectToAction(nameof(Index));
+            if (json) return StatusCode(status, new { success = false, message });
+            TempData["Error"] = message;
+            return Url.IsLocalUrl(model.ReturnUrl) ? LocalRedirect(model.ReturnUrl!) : RedirectToAction(nameof(Index));
         }
+
+        if (!ModelState.IsValid || model.RequestId == Guid.Empty)
+            return Failure("Verifica el producto y la cantidad (entre 1 y 50).");
+
+        var fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new { model.ProductId, model.Quantity, model.Customization })));
+        if (model.RequestId is Guid requestId && _cart.GetAdditionFingerprint(requestId) is string previous)
+        {
+            if (previous != fingerprint) return Failure("La acción ya se utilizó para otro producto. Actualiza la página.", StatusCodes.Status409Conflict);
+            if (json) return Json(new { success = true, count = await _cart.CountAsync(), message = "Producto añadido al carrito.", replayed = true });
+            return Url.IsLocalUrl(model.ReturnUrl) ? LocalRedirect(model.ReturnUrl!) : RedirectToAction(nameof(Index));
+        }
+
         var product = await _catalog.GetProductAsync(model.ProductId, ct);
         if (product is null || !product.IsActive)
-            return NotFound();
+            return Failure("El producto no está disponible.", StatusCodes.Status404NotFound);
 
         int? customizationId;
         try
@@ -50,15 +65,17 @@ public class CartController : Controller
                 _cart.Items.Where(i => i.ProductId == model.ProductId).Sum(i => i.Quantity),
                 model.Customization, HttpContext.Session.Id, ct);
         }
-        catch (BusinessRuleException ex) { TempData["Error"] = ex.Message; return RedirectToAction(nameof(Index)); }
+        catch (BusinessRuleException ex) { return Failure(ex.Message, StatusCodes.Status409Conflict); }
 
         await _cart.AddAsync(model.ProductId, model.Quantity, customizationId, ct);
+        if (model.RequestId.HasValue) _cart.RecordAddition(model.RequestId.Value, fingerprint);
 
-        TempData["Success"] = customizationId.HasValue
+        var message = customizationId.HasValue
             ? "¡Personalización añadida al carrito! ✨"
             : "Producto añadido al carrito.";
-
-        return RedirectToAction(nameof(Index));
+        if (json) return Json(new { success = true, count = await _cart.CountAsync(), message, replayed = false });
+        TempData["Success"] = message;
+        return Url.IsLocalUrl(model.ReturnUrl) ? LocalRedirect(model.ReturnUrl!) : RedirectToAction(nameof(Index));
     }
 
     [HttpPost]

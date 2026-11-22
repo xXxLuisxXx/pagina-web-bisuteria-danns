@@ -29,6 +29,7 @@ public sealed class BrowserAuditTests
                 .Addresses.Single(value => value.StartsWith("https://", StringComparison.Ordinal));
             factory.Services.GetRequiredService<IConfiguration>()["PublicBaseUrl"] = address;
 
+            int secondProductId;
             using (var scope = factory.Services.CreateScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -47,6 +48,8 @@ public sealed class BrowserAuditTests
                 }
                 var auditProduct = await db.Products.SingleAsync(product => product.Id == factory.ProductId);
                 auditProduct.Name = "Pieza de ensayo aislada con identificador de prueba extraordinariamente largo XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX";
+                var secondProduct = new Product { Name = "Otra pieza de prueba", Slug = "audit-second", Price = 25m, Stock = 2, CategoryId = factory.CategoryId, IsActive = true };
+                db.Products.Add(secondProduct);
                 db.DeliveryZones.Add(new DeliveryZone
                 {
                     Province = "Manabí", City = "Manta", Sector = "Sector de prueba (auditoría)",
@@ -61,6 +64,7 @@ public sealed class BrowserAuditTests
                 });
                 db.GalleryImages.Add(new GalleryImage { Title = "Diseño de prueba", Description = "Contenido ficticio de auditoría", Category = "Prueba", ImageUrl = "/img/placeholder.svg" });
                 await db.SaveChangesAsync();
+                secondProductId = secondProduct.Id;
             }
 
             var root = FindRepositoryRoot();
@@ -77,6 +81,7 @@ public sealed class BrowserAuditTests
             start.Environment["AUDIT_PASSWORD"] = AuditFactory.Password;
             start.Environment["AUDIT_PRODUCT_ID"] = factory.ProductId.ToString();
             start.Environment["AUDIT_CATEGORY_ID"] = factory.CategoryId.ToString();
+            start.Environment["AUDIT_SECOND_PRODUCT_ID"] = secondProductId.ToString();
             using var process = Process.Start(start)!;
             var output = process.StandardOutput.ReadToEndAsync();
             var errors = process.StandardError.ReadToEndAsync();

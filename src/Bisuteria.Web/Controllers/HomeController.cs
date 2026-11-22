@@ -50,7 +50,7 @@ public class HomeController : Controller
 
     public IActionResult Shipping()
     {
-        ViewData["Title"] = "Envíos y devoluciones";
+        ViewData["Title"] = "Envíos y cuidado del producto";
         return View();
     }
 

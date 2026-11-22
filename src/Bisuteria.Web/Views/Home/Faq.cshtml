@@ -76,7 +76,7 @@
                 <div id="faq5" class="accordion-collapse collapse" data-bs-parent="#faqAccordion">
                     <div class="accordion-body">
                         @(string.IsNullOrWhiteSpace(returnsPolicy) ? "Las condiciones de cambios y devoluciones están pendientes de confirmar por la tienda. Consúltalas antes de concretar tu compra." : returnsPolicy)
-                        <a asp-controller="Home" asp-action="Shipping">Consulta la política de envíos y devoluciones.</a>
+                        <a asp-controller="Contact" asp-action="Index">Consulta las condiciones de tu pedido con la tienda.</a>
                     </div>
                 </div>
             </div>

@@ -197,6 +197,8 @@ app.Use(async (context, next) =>
     await next();
 });
 
+// El bloqueo engloba carga y commit de sesión; Session por sí sola no serializa escrituras.
+app.UseMiddleware<Bisuteria.Web.Cart.CartSessionConcurrencyMiddleware>();
 app.UseSession();
 
 app.UseAuthentication();

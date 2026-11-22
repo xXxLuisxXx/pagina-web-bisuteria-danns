@@ -72,6 +72,7 @@
         </noscript>
     }
     <link rel="icon" type="image/svg+xml" href="~/img/favicon.svg" />
+    @await RenderSectionAsync("Styles", required: false)
 </head>
 <body>
     <a class="visually-hidden-focusable" href="#contenido">Saltar al contenido</a>
@@ -246,7 +247,7 @@
                         <li><a asp-area="" asp-controller="Catalog" asp-action="Index">Catálogo</a></li>
                         <li><a asp-area="" asp-controller="Customizer" asp-action="Index">Personalizar</a></li>
                         <li><a asp-area="" asp-controller="Gallery" asp-action="Index">Galería</a></li>
-                        <li><a asp-area="" asp-controller="Home" asp-action="Shipping">Envíos y políticas</a></li>
+                        <li><a asp-area="" asp-controller="Home" asp-action="Shipping">Envíos y cuidado del producto</a></li>
                         <li><a asp-area="" asp-controller="Home" asp-action="Faq">Preguntas frecuentes</a></li>
                         <li><a asp-area="" asp-controller="Order" asp-action="Track">Seguir pedido de invitado</a></li>
                     </ul>
@@ -276,11 +277,12 @@
     </button>
 
     <!-- Toasts -->
-    <div class="toast-container position-fixed top-0 end-0 p-3" id="toastContainer"></div>
+    <div class="toast-container position-fixed top-0 end-0 p-3" id="toastContainer" aria-live="polite" aria-atomic="true"></div>
 
     <script defer nonce="@Context.Items["CspNonce"]" src="~/lib/jquery/dist/jquery.min.js" asp-append-version="true"></script>
     <script defer nonce="@Context.Items["CspNonce"]" src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js" asp-append-version="true"></script>
     <script defer nonce="@Context.Items["CspNonce"]" src="~/js/site.js" asp-append-version="true"></script>
+    <script defer nonce="@Context.Items["CspNonce"]" src="~/js/cart-add.js" asp-append-version="true"></script>
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

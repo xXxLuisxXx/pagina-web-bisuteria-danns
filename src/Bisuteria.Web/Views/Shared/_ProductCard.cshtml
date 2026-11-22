@@ -46,10 +46,12 @@
             </div>
             @if (Model.Stock > 0)
             {
-                <form asp-controller="Cart" asp-action="Add" method="post" class="m-0">
+                <form asp-controller="Cart" asp-action="Add" method="post" class="m-0" data-cart-add="true">
                     @Html.AntiForgeryToken()
                     <input type="hidden" name="ProductId" value="@Model.Id" />
                     <input type="hidden" name="Quantity" value="1" />
+                    <input type="hidden" name="RequestId" value="@Guid.NewGuid()" />
+                    <input type="hidden" name="ReturnUrl" value="@(Context.Request.Path + Context.Request.QueryString)" />
                     <button type="submit" class="add-cart-btn" title="Añadir al carrito" aria-label="Añadir al carrito">
                         <i class="bi bi-bag-plus"></i>
                     </button>
