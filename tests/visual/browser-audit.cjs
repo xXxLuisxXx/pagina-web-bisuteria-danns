@@ -226,6 +226,8 @@ async function inspectCriticalHome(context) {
           }).length,
           titleFontSize: getComputedStyle(document.querySelector('.hero h1')).fontSize,
           heroLogoWidth: Math.round(logo.getBoundingClientRect().width),
+          heroInnerRingWidth: getComputedStyle(document.querySelector('.hero-ring.ring-3')).width,
+          heroInnerRingHeight: getComputedStyle(document.querySelector('.hero-ring.ring-3')).height,
           navPosition: getComputedStyle(document.querySelector('.main-navbar')).position,
           navCollapseDisplay: getComputedStyle(navCollapse).display,
           togglerDisplay: getComputedStyle(toggler).display,
@@ -240,6 +242,8 @@ async function inspectCriticalHome(context) {
       if (response.status() !== 200 || metrics.firstFoldOverflow || !metrics.bodyBackground || !metrics.heroBackground.includes('linear-gradient')
         || !metrics.criticalStyleNonce || !metrics.deferredStyles || metrics.navPosition !== 'sticky'
         || metrics.heroLogoWidth !== (desktop ? 210 : 160)
+        || metrics.heroInnerRingWidth !== (width <= 575.98 ? '165px' : '220px')
+        || metrics.heroInnerRingHeight !== (width <= 575.98 ? '165px' : '220px')
         || metrics.navCollapseDisplay !== (desktop ? 'flex' : 'none')
         || (desktop ? metrics.togglerDisplay !== 'none' : metrics.togglerDisplay === 'none'))
         report.failures.push({ name: 'home-critical', width, reason: 'El primer pantallazo no conserva estilos críticos sin hojas externas.' });
@@ -528,7 +532,10 @@ async function main() {
         assert.equal((await (await member.request.get(base + '/Notifications/Count')).json()).unreadCount, 0, 'Cerrar sesión perdió el estado de lectura.');
         assert.deepEqual(pageErrors, []);
         await page.screenshot({ path: path.join(directory, 'notifications-all-read.png'), fullPage: true, animations: 'disabled' });
-      } finally { await member.close(); await manager.close(); }
+      } finally {
+        // Sus enlaces privados se comprueban al final; browser.close también cierra este contexto.
+        await manager.close();
+      }
     });
 
     for (const destination of [
@@ -633,7 +640,10 @@ async function main() {
         const response = await context.request.get(base + route, { timeout: 15000 });
         report.links.push({ path: new URL(route, base).pathname, status: response.status() });
         if (response.status() >= 400) report.failures.push({ name: 'enlace-interno', path: new URL(route, base).pathname, status: response.status() });
-      } catch (error) { report.links.push({ path: new URL(route, base).pathname, error: clean(error.message) }); }
+      } catch (error) {
+        report.links.push({ path: new URL(route, base).pathname, error: clean(error.message) });
+        report.failures.push({ name: 'enlace-interno', path: new URL(route, base).pathname, reason: clean(error.message) });
+      }
     }
 
     try {

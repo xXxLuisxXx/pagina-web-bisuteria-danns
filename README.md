@@ -55,6 +55,12 @@ En `Development`, con el SMTP desactivado, el transporte guarda capturas locales
 
 Después de cambiar user-secrets, reinicia el proceso local para recargar la configuración. Los pedidos anteriores que ya quedaron procesados en capturas locales no se reenvían automáticamente. El mensaje de WhatsApp es opcional: se abre preparado para revisión y el cliente debe pulsar Enviar.
 
+## Carrito flotante y notificaciones del cliente
+
+El carrito público permanece encima de WhatsApp y comparte su contador con el encabezado; agregar desde las tarjetas conserva el catálogo. Las cuentas registradas tienen una campana y **Mis notificaciones** con historial persistente, lectura individual/global y detalle de pedido/transferencia. Los avisos se guardan en SQL con el acontecimiento de negocio, sin depender del SMTP. Consulta [la implementación y sus resultados](docs/implementacion-carrito-notificaciones.md).
+
+Esta funcionalidad requiere la migración aditiva `20261124022351_AddCustomerNotifications`. Para instalarla: compila en Release, genera el SQL idempotente con `Database__Initialize=false` y una conexión de laboratorio `BisuteriaAudit_<GUID>`, revisa el script y pruébalo en esa base temporal. Antes de una futura aplicación al alojamiento, conserva un respaldo verificado y utiliza el paso controlado de migración descrito en [despliegue](docs/despliegue.md). El cambio agrega tabla/índices y conserva los datos anteriores; su reversión descendente está bloqueada para proteger el historial.
+
 ## Arquitectura
 
 ```mermaid
