@@ -152,7 +152,7 @@
                         <i class="bi bi-moon-stars"></i>
                     </button>
                 <a class="icon-btn position-relative" asp-area="" asp-controller="Cart" asp-action="Index" aria-label="Carrito, @cartCount artículo(s)" data-cart-link="true">
-                        <i class="bi bi-bag-heart"></i>
+                        <partial name="_CartIcon" />
                         <span class="cart-badge" id="cartCount" data-cart-count="true" aria-hidden="true">@cartCount</span>
                     </a>
                     @if (User.Identity?.IsAuthenticated == true)
@@ -204,7 +204,7 @@
 
     <div class="storefront-actions" role="group" aria-label="Accesos rápidos">
         <a class="floating-cart" asp-area="" asp-controller="Cart" asp-action="Index" aria-label="Carrito, @cartCount artículo(s)" data-cart-link="true">
-            <i class="bi bi-bag-heart" aria-hidden="true"></i>
+            <partial name="_CartIcon" />
             <span class="cart-badge" id="floatingCartCount" data-cart-count="true" aria-hidden="true">@cartCount</span>
         </a>
     @if (!string.IsNullOrWhiteSpace(whatsapp))

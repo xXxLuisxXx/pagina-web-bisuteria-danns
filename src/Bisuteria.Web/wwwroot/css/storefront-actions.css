@@ -27,6 +27,8 @@
     font-size: 1.7rem;
     transition: transform .2s ease, box-shadow .2s ease;
 }
+.storefront-cart-icon { display: block; width: 24px; height: 24px; flex-shrink: 0; }
+.floating-cart .storefront-cart-icon { width: 30px; height: 30px; }
 .floating-cart {
     color: #e6c766;
     background: #0b0b0b;
@@ -53,6 +55,7 @@ body.modal-open .storefront-actions { visibility: hidden; }
 @media (max-width: 991.98px) {
     .storefront-actions { right: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px) + var(--actions-lift)); gap: 10px; }
     .storefront-actions > a { width: 50px; height: 50px; font-size: 1.45rem; }
+    .floating-cart .storefront-cart-icon { width: 28px; height: 28px; }
 }
 @media (max-width: 575.98px) {
     /* La información privada deja un carril libre detrás de los accesos persistentes. */
