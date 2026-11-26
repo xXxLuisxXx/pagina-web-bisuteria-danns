@@ -40,10 +40,26 @@ public partial class AppDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<RolePermission> RolePermissions => Set<RolePermission>();
     public DbSet<StaffInvitation> StaffInvitations => Set<StaffInvitation>();
     public DbSet<DistributedCacheRecord> DistributedCache => Set<DistributedCacheRecord>();
+    public DbSet<CustomerNotification> CustomerNotifications => Set<CustomerNotification>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+        builder.Entity<CustomerNotification>(e =>
+        {
+            e.ToTable("CustomerNotifications", table => table.HasCheckConstraint("CK_CustomerNotifications_ReadState",
+                "([IsRead] = 0 AND [ReadAtUtc] IS NULL) OR ([IsRead] = 1 AND [ReadAtUtc] IS NOT NULL)"));
+            e.Property(notification => notification.UserId).HasMaxLength(450).IsRequired();
+            e.Property(notification => notification.Title).HasMaxLength(160).IsRequired();
+            e.Property(notification => notification.Message).HasMaxLength(4000).IsRequired();
+            e.Property(notification => notification.Type).HasMaxLength(40).IsRequired();
+            e.Property(notification => notification.EventKey).HasMaxLength(200).IsRequired();
+            e.HasIndex(notification => new { notification.UserId, notification.EventKey }).IsUnique();
+            e.HasIndex(notification => new { notification.UserId, notification.IsRead, notification.CreatedAt, notification.Id });
+            e.HasIndex(notification => new { notification.UserId, notification.CreatedAt, notification.Id });
+            e.HasOne<ApplicationUser>().WithMany().HasForeignKey(notification => notification.UserId).OnDelete(DeleteBehavior.NoAction);
+            e.HasOne(notification => notification.Order).WithMany().HasForeignKey(notification => notification.OrderId).OnDelete(DeleteBehavior.NoAction);
+        });
         builder.Entity<DistributedCacheRecord>(e =>
         {
             e.ToTable("DistributedCache");

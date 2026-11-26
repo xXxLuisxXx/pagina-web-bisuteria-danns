@@ -185,17 +185,33 @@ public class UsersController : AdminBaseController
         var userId = user.Id;
         var addressesRemoved = 0;
         var favoritesRemoved = 0;
+        var notificationsRemoved = 0;
         var ordersPreserved = 0;
         var reviewsAnonymized = 0;
         IdentityResult? deleteResult = null;
         var strategy = _db.Database.CreateExecutionStrategy();
         await strategy.ExecuteAsync(async () =>
         {
+            // Un reintento vuelve a cargar el estado que sobrevivió al rollback anterior.
+            _db.ChangeTracker.Clear();
+            addressesRemoved = favoritesRemoved = notificationsRemoved = ordersPreserved = reviewsAnonymized = 0;
+            deleteResult = null;
             await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+            var attemptUser = await _users.FindByIdAsync(userId);
+            if (attemptUser is null || !await IsCustomerAccountAsync(attemptUser) ||
+                !string.Equals(model.ConfirmationEmail.Trim(), attemptUser.Email, StringComparison.OrdinalIgnoreCase))
+            {
+                deleteResult = IdentityResult.Failed(new IdentityError
+                { Description = "Los datos de la cuenta cambiaron. Revisa el cliente y vuelve a confirmar la eliminación." });
+                return;
+            }
             var addresses = await _db.Addresses.Where(x => x.UserId == userId).ToListAsync(ct);
             var favorites = await _db.Favorites.Where(x => x.UserId == userId).ToListAsync(ct);
             var orders = await _db.Orders.Where(x => x.UserId == userId).ToListAsync(ct);
             var reviews = await _db.Reviews.Where(x => x.UserId == userId).ToListAsync(ct);
+
+            // El historial privado de avisos desaparece con la cuenta; los pedidos se anonimizan y conservan.
+            notificationsRemoved = await _db.CustomerNotifications.Where(x => x.UserId == userId).ExecuteDeleteAsync(ct);
 
             _db.Addresses.RemoveRange(addresses);
             _db.Favorites.RemoveRange(favorites);
@@ -222,7 +238,7 @@ public class UsersController : AdminBaseController
             }
 
             await _db.SaveChangesAsync(ct);
-            deleteResult = await _users.DeleteAsync(user);
+            deleteResult = await _users.DeleteAsync(attemptUser);
             if (!deleteResult.Succeeded)
             {
                 await transaction.RollbackAsync(ct);
@@ -238,6 +254,7 @@ public class UsersController : AdminBaseController
                 {
                     AddressesRemoved = addressesRemoved,
                     FavoritesRemoved = favoritesRemoved,
+                    NotificationsRemoved = notificationsRemoved,
                     OrdersPreserved = ordersPreserved,
                     ReviewsAnonymized = reviewsAnonymized
                 }), cancellationToken: ct);

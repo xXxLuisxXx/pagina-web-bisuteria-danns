@@ -386,8 +386,12 @@ public class OrderService : IOrderService
 
             var oldShipping = order.ShippingCost;
             var oldTotal = order.Total;
-            order.ShippingCost = decimal.Round(shippingCost, 2, MidpointRounding.AwayFromZero);
-            order.Total = Math.Max(0m, order.Subtotal - order.Discount) + order.ShippingCost;
+            var confirmedCost = decimal.Round(shippingCost, 2, MidpointRounding.AwayFromZero);
+            var confirmedTotal = Math.Max(0m, order.Subtotal - order.Discount) + confirmedCost;
+            // Un reenvío de la cotización vigente conserva la fecha del acontecimiento y su auditoría.
+            if (!order.ShippingToConfirm && oldShipping == confirmedCost && oldTotal == confirmedTotal) return true;
+            order.ShippingCost = confirmedCost;
+            order.Total = confirmedTotal;
             order.ShippingToConfirm = false;
             order.UpdatedAt = DateTime.UtcNow;
             foreach (var payment in order.Payments) payment.Amount = Pricing.CalculateDeposit(order.Total);

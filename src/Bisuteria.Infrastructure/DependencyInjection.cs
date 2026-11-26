@@ -107,6 +107,7 @@ public static class DependencyInjection
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IAdminService, AdminService>();
         services.AddScoped<IPaymentProofService, PaymentProofService>();
+        services.AddScoped<ICustomerNotificationService, CustomerNotificationService>();
 
         return services;
     }

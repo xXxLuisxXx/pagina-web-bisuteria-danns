@@ -130,6 +130,7 @@ public partial class AppDbContext
                 product.LowStockNotified = Queue(storeEmail, "Alerta de stock bajo", $"El producto {product.Name} tiene {product.Stock} unidades disponibles. Revisa el inventario.");
             }
         }
+        await QueueCustomerNotificationsAsync(orders, proofs, cancellationToken);
         return await base.SaveChangesAsync(cancellationToken);
     }
 }
