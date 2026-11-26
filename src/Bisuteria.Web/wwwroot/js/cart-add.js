@@ -21,6 +21,7 @@
         var button = form.querySelector('button[type="submit"]');
         button.disabled = true;
         var data = new FormData(form);
+        var finishMutation = window.bisuteriaBeginCartMutation();
         var add = async function () {
             try {
                 var response = await fetch(form.action, {
@@ -33,11 +34,7 @@
                 }
                 var result = await response.json();
                 if (!response.ok || !result.success) throw new Error(result.message || 'No se pudo añadir el producto.');
-                var badge = document.getElementById('cartCount');
-                if (badge) {
-                    badge.textContent = result.count;
-                    badge.closest('a').setAttribute('aria-label', 'Carrito, ' + result.count + ' artículo(s)');
-                }
+                finishMutation(result.count);
                 // Solo se cambia la clave al recibir confirmación: un reintento de red conserva la misma acción.
                 form.elements.RequestId.value = crypto.randomUUID();
                 notify(result.message, 'success');
@@ -45,6 +42,7 @@
                 notify(error instanceof TypeError ? 'Error de conexión. Revisa tu carrito antes de reintentar.'
                     : error.message || 'No se pudo añadir el producto.', 'error');
             } finally {
+                finishMutation();
                 delete form.dataset.pending;
                 form.removeAttribute('aria-busy');
                 button.disabled = false;
@@ -53,6 +51,7 @@
         queue = queue.then(function () {
             return navigator.locks ? navigator.locks.request('bisuteria-cart', add) : add();
         }).catch(function () {
+            finishMutation();
             delete form.dataset.pending;
             form.removeAttribute('aria-busy');
             button.disabled = false;

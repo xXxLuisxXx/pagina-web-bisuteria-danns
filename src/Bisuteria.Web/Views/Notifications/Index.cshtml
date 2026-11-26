@@ -1,0 +1,65 @@
+@using Bisuteria.Application.DTOs.Notifications
+@model CustomerNotificationPageDto
+@{
+    var totalPages = Math.Max(1, (int)Math.Ceiling((double)Model.TotalCount / Model.PageSize));
+}
+<section class="page-hero">
+    <div class="container">
+        <h1>Mis notificaciones</h1>
+        <p>Novedades de tus pedidos, pagos y entregas.</p>
+    </div>
+</section>
+<section class="container py-4 notifications-center" data-notification-center aria-label="Bandeja de notificaciones">
+    <div class="notification-center-toolbar">
+        <p class="mb-0"><strong data-notification-unread-total>@Model.UnreadCount</strong> sin leer</p>
+        <form asp-action="MarkAllRead" method="post" data-notification-read-all>
+            @Html.AntiForgeryToken()
+            <button type="submit" class="btn btn-outline-brand" disabled="@(Model.UnreadCount == 0)">Marcar todas como leídas</button>
+        </form>
+    </div>
+    <p class="notification-action-status" data-notification-action-status role="status"></p>
+    @if (Model.Items.Count == 0)
+    {
+        <div class="notification-empty card card-body text-center">
+            <i class="bi bi-bell" aria-hidden="true"></i>
+            <h2 class="fs-4">Todavía no tienes notificaciones</h2>
+            <p>Cuando registres un pedido, encontrarás aquí sus novedades.</p>
+            <a class="btn btn-brand align-self-center" asp-controller="Catalog" asp-action="Index">Explorar catálogo</a>
+        </div>
+    }
+    else
+    {
+        <ol class="notification-list">
+            @foreach (var item in Model.Items)
+            {
+                <li class="notification-item @(item.IsRead ? "is-read" : "is-unread")" data-notification-item data-notification-id="@item.Id">
+                    <div class="notification-item-content">
+                        <div class="notification-item-meta">
+                            <span class="notification-read-label">@(item.IsRead ? "Leída" : "Sin leer")</span>
+                            <time datetime="@CustomerNotificationDisplay.UtcIso(item.CreatedAtUtc)">@CustomerNotificationDisplay.LocalTime(item.CreatedAtUtc) (Guayaquil)</time>
+                        </div>
+                        <h2 class="fs-5"><a asp-action="Details" asp-route-id="@item.Id">@item.Title</a></h2>
+                        <p class="notification-message-preview">@item.Message</p>
+                        <a class="small" asp-controller="Order" asp-action="Details" asp-route-orderNumber="@item.OrderNumber">Ver pedido @item.OrderNumber</a>
+                    </div>
+                    @if (!item.IsRead)
+                    {
+                        <form asp-action="MarkRead" method="post" data-notification-read>
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="id" value="@item.Id" />
+                            <button type="submit" class="btn btn-sm btn-outline-brand">Marcar como leída</button>
+                        </form>
+                    }
+                </li>
+            }
+        </ol>
+        @if (totalPages > 1)
+        {
+            <nav class="notification-pagination" aria-label="Páginas de notificaciones">
+                @if (Model.Page > 1) { <a class="btn btn-outline-brand" asp-action="Index" asp-route-page="@(Model.Page - 1)">Anterior</a> }
+                <span>Página @Model.Page de @totalPages</span>
+                @if (Model.Page < totalPages) { <a class="btn btn-outline-brand" asp-action="Index" asp-route-page="@(Model.Page + 1)">Siguiente</a> }
+            </nav>
+        }
+    }
+</section>

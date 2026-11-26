@@ -1,0 +1,89 @@
+@model CustomerNotificationDetailsViewModel
+<section class="container py-4 notifications-center" data-notification-center>
+    <a class="btn btn-outline-brand mb-4" asp-action="Index"><i class="bi bi-arrow-left me-2" aria-hidden="true"></i>Mis notificaciones</a>
+    <article class="notification-detail-card card card-body @(Model.Notification.IsRead ? "is-read" : "is-unread")" data-notification-item data-notification-id="@Model.Notification.Id">
+        <div class="notification-item-meta">
+            <span class="notification-read-label">@(Model.Notification.IsRead ? "Leída" : "Sin leer")</span>
+            <time datetime="@CustomerNotificationDisplay.UtcIso(Model.Notification.CreatedAtUtc)">@CustomerNotificationDisplay.LocalTime(Model.Notification.CreatedAtUtc) (Guayaquil)</time>
+        </div>
+        <h1>@Model.Notification.Title</h1>
+        <p class="notification-message-full">@Model.Notification.Message</p>
+        @if (!Model.Notification.IsRead)
+        {
+            <form asp-action="MarkRead" method="post" data-notification-read>
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="id" value="@Model.Notification.Id" />
+                <input type="hidden" name="returnToDetails" value="true" />
+                <button type="submit" class="btn btn-outline-brand">Marcar como leída</button>
+            </form>
+        }
+    </article>
+    <p class="notification-action-status" data-notification-action-status role="status"></p>
+    <section class="notification-detail-card card card-body" id="notification-current-payment" aria-labelledby="notification-order-heading">
+        <h2 id="notification-order-heading" class="fs-4">Estado actual del pedido @Model.Order.OrderNumber</h2>
+        <p class="small text-muted">La notificación anterior conserva el acontecimiento de su fecha. Este resumen refleja el estado actual de tu pedido.</p>
+        <dl class="notification-payment-summary">
+            <dt>Fecha del pedido</dt><dd><time datetime="@CustomerNotificationDisplay.UtcIso(Model.Order.CreatedAt)">@CustomerNotificationDisplay.LocalTime(Model.Order.CreatedAt) (Guayaquil)</time></dd>
+            <dt>Productos</dt><dd>@Model.Order.Items.Sum(item => item.Quantity) unidad(es)</dd>
+            <dt>Subtotal de productos</dt><dd>@Model.Order.Subtotal.ToString("C")</dd>
+            <dt>Descuentos</dt><dd>-@Model.Order.Discount.ToString("C")</dd>
+            <dt>Envío</dt><dd>@(Model.Order.DeliveryMethod == DeliveryMethod.Pickup ? "No aplica: retiro en tienda" : Model.Order.ShippingToConfirm ? "Pendiente de cotización" : Model.Order.ShippingCost.ToString("C"))</dd>
+            <dt>@(Model.Order.ShippingToConfirm ? "Total parcial" : "Total del pedido")</dt><dd>@Model.Order.Total.ToString("C")</dd>
+            <dt>Pedido</dt><dd>@Model.Order.StatusLabel</dd>
+            <dt>Método de pago</dt><dd>@Model.Order.PaymentMethodLabel</dd>
+            <dt>Estado del pago</dt><dd>@(Model.Order.PaymentStatus == PaymentStatus.Pending ? "Pendiente de confirmación" : Model.Order.PaymentStatus.GetLabel())</dd>
+        </dl>
+        @if (Model.Order.ShippingToConfirm && !Model.IsClosed)
+        {
+            <div class="alert alert-info mb-0" role="status">
+                Espera la cotización del envío. El total definitivo, el abono inicial del 50% y el saldo se calcularán cuando la tienda confirme el costo. No transfieras todavía.
+            </div>
+        }
+        else
+        {
+            <dl class="notification-payment-summary notification-payment-highlight">
+                <dt>Abono inicial (50%)</dt><dd>@Model.Deposit.ToString("C")</dd>
+                <dt>@(Model.Order.PaymentMethod == PaymentMethod.BankTransfer ? "Valor a transferir ahora" : "Valor por coordinar ahora")</dt><dd><strong id="notification-transfer-amount">@(Model.AmountToTransfer?.ToString("C"))</strong></dd>
+                <dt>Saldo pendiente actual</dt><dd><strong id="notification-outstanding-balance">@Model.OutstandingBalance.ToString("C")</strong></dd>
+                @if (!Model.IsClosed && Model.Order.PaymentStatus is PaymentStatus.Pending or PaymentStatus.Failed)
+                {
+                    <dt>Saldo después de confirmar el abono</dt><dd><strong id="notification-post-deposit-balance">@Model.BalanceAfterDeposit.ToString("C")</strong></dd>
+                }
+            </dl>
+            @if (Model.IsClosed)
+            {
+                <p class="mb-0">@(Model.Order.Status == OrderStatus.Cancelled ? "El pedido está cancelado. No debes realizar una transferencia para este pedido." : Model.Order.PaymentStatus == PaymentStatus.Refunded ? "La tienda registró el reembolso. No hay un pago pendiente para este pedido." : "La tienda confirmó el pago completo. No hay saldo pendiente.")</p>
+            }
+            else
+            {
+                <p class="mb-0">@(Model.Order.PaymentStatus == PaymentStatus.PartiallyPaid ? "La tienda confirmó tu abono inicial. El saldo restante se coordina al entregar o retirar tu pedido." : "La preparación comenzará cuando la tienda confirme el abono inicial. Enviar un comprobante no significa que el pago esté aprobado.")</p>
+            }
+        }
+    </section>
+    @if (Model.Order.PaymentMethod == PaymentMethod.BankTransfer && !Model.Order.ShippingToConfirm && !Model.IsClosed)
+    {
+        <section class="notification-detail-card card card-body" aria-labelledby="notification-bank-heading">
+            <h2 id="notification-bank-heading" class="fs-4">Datos para tu transferencia</h2>
+            @if (new[] { "BankName", "BankAccountType", "BankAccountNumber", "BankAccountHolder" }.All(key => !string.IsNullOrWhiteSpace(Model.BankDetails.GetValueOrDefault(key))))
+            {
+                <p>Usa el número <strong>@Model.Order.OrderNumber</strong> como referencia. @(Model.Order.PaymentStatus == PaymentStatus.PartiallyPaid ? "Coordina con la tienda el pago y la comprobación del saldo restante." : "Envía tu comprobante para que la tienda revise el abono.")</p>
+                <dl class="notification-payment-summary">
+                    <dt>Banco</dt><dd>@Model.BankDetails["BankName"]</dd>
+                    <dt>Tipo de cuenta</dt><dd>@Model.BankDetails["BankAccountType"]</dd>
+                    <dt>Número de cuenta</dt><dd>@Model.BankDetails["BankAccountNumber"]</dd>
+                    <dt>Titular</dt><dd>@Model.BankDetails["BankAccountHolder"]</dd>
+                    @if (!string.IsNullOrWhiteSpace(Model.BankDetails.GetValueOrDefault("BankAccountId"))) { <dt>Identificación</dt><dd>@Model.BankDetails["BankAccountId"]</dd> }
+                </dl>
+            }
+            else
+            {
+                <p class="mb-0">La tienda aún no ha completado los datos de transferencia. Contacta con ella antes de pagar.</p>
+            }
+        </section>
+    }
+    <div class="notification-detail-actions">
+        <a class="btn btn-brand" asp-controller="Order" asp-action="Details" asp-route-orderNumber="@Model.Order.OrderNumber">Ver pedido</a>
+        @if (Model.CanUploadProof) { <a class="btn btn-outline-brand" asp-controller="Checkout" asp-action="Confirmation" asp-route-orderNumber="@Model.Order.OrderNumber" asp-fragment="proof-file">Enviar comprobante</a> }
+        @if (Model.WhatsAppUrl is not null) { <a class="btn btn-outline-brand" href="@Model.WhatsAppUrl" target="_blank" rel="noopener noreferrer"><i class="bi bi-whatsapp me-2" aria-hidden="true"></i>Contactar por WhatsApp</a> }
+    </div>
+</section>

@@ -96,6 +96,9 @@ public sealed class BrowserAuditTests
             var verify = verification.ServiceProvider.GetRequiredService<AppDbContext>();
             Assert.True(await verify.Orders.AnyAsync(order => order.CustomerEmail == "browser-order@example.test"));
             Assert.True(await verify.PaymentProofs.AnyAsync());
+            Assert.True(await verify.CustomerNotifications.AnyAsync(notification => notification.Type == Bisuteria.Domain.Enums.CustomerNotificationTypes.PaymentCompleted));
+            Assert.True(await verify.CustomerNotifications.AnyAsync(notification => notification.Type == Bisuteria.Domain.Enums.CustomerNotificationTypes.OrderDelivered));
+            Assert.False(await verify.CustomerNotifications.AnyAsync(notification => !notification.IsRead));
             if (Environment.GetEnvironmentVariable("BROWSER_AUDIT_QUICK") != "1")
             {
                 Assert.True(await verify.ContactMessages.AnyAsync(message => message.Email == "browser-contact@example.test"));

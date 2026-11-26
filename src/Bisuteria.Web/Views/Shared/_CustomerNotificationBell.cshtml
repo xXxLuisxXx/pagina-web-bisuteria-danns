@@ -1,0 +1,32 @@
+@using System.Security.Claims
+@inject ICustomerNotificationService CustomerNotifications
+@if (User.Identity?.IsAuthenticated == true && User.FindFirstValue(ClaimTypes.NameIdentifier) is { Length: > 0 } userId)
+{
+    var unreadCount = ViewData["CustomerNotificationUnreadCount"] is int suppliedCount
+        ? suppliedCount : await CustomerNotifications.GetUnreadCountAsync(userId, Context.RequestAborted);
+    <div class="dropdown customer-notification-bell" id="customerNotificationBell" data-notifications-root data-unread-count="@unreadCount"
+         data-count-url="@Url.Action("Count", "Notifications", new { area = "" })"
+         data-recent-url="@Url.Action("Recent", "Notifications", new { area = "" })"
+         data-index-url="@Url.Action("Index", "Notifications", new { area = "" })">
+        <button class="icon-btn position-relative" id="customerNotificationsToggle" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside"
+                aria-expanded="false" aria-controls="customerNotificationsMenu" aria-label="Notificaciones, @unreadCount sin leer">
+            <i class="bi bi-bell" aria-hidden="true"></i>
+            <span class="cart-badge notification-count-badge" data-notification-count hidden="@(unreadCount == 0)">@(unreadCount > 99 ? "99+" : unreadCount.ToString())</span>
+        </button>
+        <div class="dropdown-menu dropdown-menu-end customer-notification-menu" id="customerNotificationsMenu" aria-labelledby="customerNotificationsToggle">
+            <div class="notification-menu-heading">
+                <strong>Notificaciones</strong>
+                <a asp-area="" asp-controller="Notifications" asp-action="Index">Ver todas</a>
+            </div>
+            <p class="notification-menu-status small text-muted" data-notification-menu-status role="status">Abre el menú para consultar las novedades.</p>
+            <div data-notification-recent-list aria-live="polite"></div>
+            <div class="notification-menu-footer">
+                <form asp-area="" asp-controller="Notifications" asp-action="MarkAllRead" method="post" data-notification-read-all>
+                    @Html.AntiForgeryToken()
+                    <button class="btn btn-sm btn-outline-brand" type="submit">Marcar todas como leídas</button>
+                </form>
+                <a class="dropdown-item" asp-area="" asp-controller="Notifications" asp-action="Index">Mis notificaciones</a>
+            </div>
+        </div>
+    </div>
+}

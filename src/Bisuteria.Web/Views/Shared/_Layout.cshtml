@@ -56,19 +56,25 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <script nonce="@Context.Items["CspNonce"]">
         document.addEventListener('load', function (event) {
-            if (event.target && ['brandFonts', 'bootstrapStyles', 'storefrontIconsStyles', 'siteStyles'].includes(event.target.id)) event.target.media = 'all';
+            if (event.target && ['brandFonts', 'bootstrapStyles', 'storefrontIconsStyles', 'siteStyles', 'storefrontActionsStyles'].includes(event.target.id)) event.target.media = 'all';
         }, true);
     </script>
     <link id="brandFonts" href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400&family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet" media="print">
     <link id="bootstrapStyles" rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" asp-append-version="true" media="@(isHomePage ? "print" : "all")" />
     <link id="storefrontIconsStyles" rel="stylesheet" href="~/css/bootstrap-icons-subset.css" asp-append-version="true" media="@(isHomePage ? "print" : "all")" />
     <link id="siteStyles" rel="stylesheet" href="~/css/site.css" asp-append-version="true" media="@(isHomePage ? "print" : "all")" />
+    <link id="storefrontActionsStyles" rel="stylesheet" href="~/css/storefront-actions.css" asp-append-version="true" media="@(isHomePage ? "print" : "all")" />
+    @if (User.Identity?.IsAuthenticated == true)
+    {
+        <link rel="stylesheet" href="~/css/customer-notifications.css" asp-append-version="true" />
+    }
     @if (isHomePage)
     {
         <noscript>
             <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" asp-append-version="true" />
             <link rel="stylesheet" href="~/css/bootstrap-icons-subset.css" asp-append-version="true" />
             <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+            <link rel="stylesheet" href="~/css/storefront-actions.css" asp-append-version="true" />
         </noscript>
     }
     <link rel="icon" type="image/svg+xml" href="~/img/favicon.svg" />
@@ -145,12 +151,13 @@
                     <button class="icon-btn" id="themeToggle" type="button" aria-label="Cambiar tema">
                         <i class="bi bi-moon-stars"></i>
                     </button>
-                <a class="icon-btn position-relative" asp-area="" asp-controller="Cart" asp-action="Index" aria-label="Carrito, @cartCount artículo(s)">
+                <a class="icon-btn position-relative" asp-area="" asp-controller="Cart" asp-action="Index" aria-label="Carrito, @cartCount artículo(s)" data-cart-link="true">
                         <i class="bi bi-bag-heart"></i>
-                        <span class="cart-badge" id="cartCount">@cartCount</span>
+                        <span class="cart-badge" id="cartCount" data-cart-count="true" aria-hidden="true">@cartCount</span>
                     </a>
                     @if (User.Identity?.IsAuthenticated == true)
                     {
+                        <partial name="_CustomerNotificationBell" />
                         <div class="dropdown">
                             <button class="icon-btn" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Cuenta">
                                 <i class="bi bi-person-circle"></i>
@@ -158,6 +165,7 @@
                             <ul class="dropdown-menu dropdown-menu-end shadow-sm">
                                 <li><h6 class="dropdown-header">@User.Identity!.Name</h6></li>
                                 <li><a class="dropdown-item" asp-area="" asp-controller="Order" asp-action="Index"><i class="bi bi-box-seam me-2"></i>Mis pedidos</a></li>
+                                <li><a class="dropdown-item" asp-area="" asp-controller="Notifications" asp-action="Index"><i class="bi bi-bell me-2" aria-hidden="true"></i>Mis notificaciones</a></li>
                                 <li><a class="dropdown-item" asp-area="" asp-controller="Account" asp-action="Profile"><i class="bi bi-person-gear me-2"></i>Mi perfil</a></li>
                                 @if ((await Authorization.AuthorizeAsync(User, null, Bisuteria.Domain.Security.StorePermissions.DashboardView)).Succeeded)
                                 {
@@ -194,6 +202,11 @@
         <button class="btn btn-outline-brand" id="cookieNoticeAccept" type="button">Entendido</button>
     </aside>
 
+    <div class="storefront-actions" role="group" aria-label="Accesos rápidos">
+        <a class="floating-cart" asp-area="" asp-controller="Cart" asp-action="Index" aria-label="Carrito, @cartCount artículo(s)" data-cart-link="true">
+            <i class="bi bi-bag-heart" aria-hidden="true"></i>
+            <span class="cart-badge" id="floatingCartCount" data-cart-count="true" aria-hidden="true">@cartCount</span>
+        </a>
     @if (!string.IsNullOrWhiteSpace(whatsapp))
     {
         var wa = whatsapp.Replace("+", "").Replace(" ", "").Replace("-", "");
@@ -204,6 +217,7 @@
             <i class="bi bi-whatsapp" aria-hidden="true"></i><span class="whatsapp-float-label">Escríbenos por WhatsApp</span>
         </a>
     }
+    </div>
 
     <!-- Footer -->
     <footer class="site-footer">
@@ -282,7 +296,12 @@
     <script defer nonce="@Context.Items["CspNonce"]" src="~/lib/jquery/dist/jquery.min.js" asp-append-version="true"></script>
     <script defer nonce="@Context.Items["CspNonce"]" src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js" asp-append-version="true"></script>
     <script defer nonce="@Context.Items["CspNonce"]" src="~/js/site.js" asp-append-version="true"></script>
+    <script defer nonce="@Context.Items["CspNonce"]" src="~/js/storefront-actions.js" asp-append-version="true"></script>
     <script defer nonce="@Context.Items["CspNonce"]" src="~/js/cart-add.js" asp-append-version="true"></script>
+    @if (User.Identity?.IsAuthenticated == true)
+    {
+        <script defer nonce="@Context.Items["CspNonce"]" src="~/js/customer-notifications.js" asp-append-version="true"></script>
+    }
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

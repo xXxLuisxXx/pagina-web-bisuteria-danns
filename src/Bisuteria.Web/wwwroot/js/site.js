@@ -221,14 +221,58 @@
     });
 
     // ---------- Contador de carrito ----------
+    var cartRevision = 0;
+    var cartMutations = 0;
+    var cartCountRequest = null;
+    var cartRefreshQueued = false;
+    function renderCartCount(count, broadcast) {
+        if (!Number.isSafeInteger(count) || count < 0) return;
+        if (window.bisuteriaSetCartCount) window.bisuteriaSetCartCount(count, broadcast);
+        else {
+            document.querySelectorAll('[data-cart-count]').forEach(function (badge) { badge.textContent = count; });
+            document.querySelectorAll('[data-cart-link]').forEach(function (link) { link.setAttribute('aria-label', 'Carrito, ' + count + ' artículo(s)'); });
+        }
+    }
+    function flushCartRefresh() {
+        if (cartRefreshQueued && !cartMutations && !cartCountRequest && !document.hidden)
+            return window.bisuteriaUpdateCartCount();
+    }
+    window.bisuteriaBeginCartMutation = function () {
+        cartRevision++;
+        cartMutations++;
+        var completed = false;
+        return function (count) {
+            if (completed) return;
+            completed = true;
+            cartRevision++;
+            cartMutations--;
+            if (Number.isSafeInteger(count) && count >= 0) renderCartCount(count, true);
+            else cartRefreshQueued = true;
+            flushCartRefresh();
+        };
+    };
+    window.bisuteriaInvalidateCartCount = function () {
+        cartRevision++;
+        cartRefreshQueued = true;
+        return flushCartRefresh();
+    };
     window.bisuteriaUpdateCartCount = function () {
-        fetch('/Cart/Count')
-            .then(function (res) { return res.json(); })
+        if (document.hidden || cartMutations) { cartRefreshQueued = true; return cartCountRequest || Promise.resolve(); }
+        if (cartCountRequest) return cartCountRequest;
+        cartRefreshQueued = false;
+        var startedAtRevision = cartRevision;
+        cartCountRequest = fetch('/Cart/Count', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } })
+            .then(function (res) { if (!res.ok) throw new Error('No se pudo consultar el carrito.'); return res.json(); })
             .then(function (data) {
-                var badge = document.getElementById('cartCount');
-                if (badge) badge.textContent = data.count;
+                if (startedAtRevision === cartRevision && !cartMutations) renderCartCount(data.count, false);
+                else cartRefreshQueued = true;
             })
-            .catch(function () { });
+            .catch(function () { })
+            .finally(function () {
+                cartCountRequest = null;
+                return flushCartRefresh();
+            });
+        return cartCountRequest;
     };
 
     // ---------- Peticiones con antiforgery (utilidad) ----------

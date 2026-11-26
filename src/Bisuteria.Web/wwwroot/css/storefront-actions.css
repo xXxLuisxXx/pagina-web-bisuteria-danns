@@ -1,0 +1,62 @@
+/* Accesos de compra y contacto; la columna se desplaza para no tapar controles visibles. */
+.storefront-actions {
+    --actions-lift: 0px;
+    position: fixed;
+    right: 28px;
+    bottom: calc(28px + env(safe-area-inset-bottom, 0px) + var(--actions-lift));
+    z-index: 1035;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    pointer-events: none;
+}
+.storefront-actions > a {
+    position: relative;
+    inset: auto;
+    width: 58px;
+    height: 58px;
+    margin: 0;
+    padding: 0;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    pointer-events: auto;
+    font-size: 1.7rem;
+    transition: transform .2s ease, box-shadow .2s ease;
+}
+.floating-cart {
+    color: #e6c766;
+    background: #0b0b0b;
+    border: 1px solid #c9a227;
+    box-shadow: 0 8px 24px rgba(11, 11, 11, .3);
+}
+.floating-cart .cart-badge { background: #e6c766; color: #0b0b0b; border: 1px solid #0b0b0b; }
+.floating-cart:hover, .floating-cart:focus-visible { color: #e6c766; transform: translateY(-3px); box-shadow: 0 10px 24px rgba(201, 162, 39, .35); }
+.storefront-actions > a:focus-visible { outline: 3px solid var(--brand-gold-dark); outline-offset: 4px; }
+.storefront-actions .whatsapp-float-label { display: none; }
+.storefront-actions .whatsapp-float { color: #fff; }
+.storefront-actions .whatsapp-float::before { display: none; }
+.back-to-top { bottom: 180px; }
+.storefront-actions--lift-1 { --actions-lift: 80px; }
+.storefront-actions--lift-2 { --actions-lift: 160px; }
+.storefront-actions--lift-3 { --actions-lift: 240px; }
+.storefront-actions--lift-4 { --actions-lift: 320px; }
+.storefront-actions--lift-5 { --actions-lift: 400px; }
+.storefront-actions--lift-6 { --actions-lift: 480px; }
+.storefront-actions--lift-7 { --actions-lift: 560px; }
+.storefront-actions--lift-8 { --actions-lift: 640px; }
+body.modal-open .storefront-actions { visibility: hidden; }
+.site-footer { padding-bottom: 170px; }
+@media (max-width: 991.98px) {
+    .storefront-actions { right: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px) + var(--actions-lift)); gap: 10px; }
+    .storefront-actions > a { width: 50px; height: 50px; font-size: 1.45rem; }
+}
+@media (max-width: 575.98px) {
+    /* La información privada deja un carril libre detrás de los accesos persistentes. */
+    .notifications-center .notification-detail-card,
+    .notifications-center .notification-item { padding-right: 4.75rem; }
+}
+@media (prefers-reduced-motion: reduce) { .storefront-actions > a { transition: none; } }

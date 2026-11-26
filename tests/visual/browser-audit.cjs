@@ -4,6 +4,7 @@ const { default: AxeBuilder } = require('@axe-core/playwright');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const net = require('node:net');
 const root = path.resolve(__dirname, '../..');
 const base = process.env.AUDIT_BASE_URL;
 const phase = process.env.AUDIT_PHASE === 'after' ? 'after' : 'before';
@@ -20,6 +21,14 @@ const clean = value => {
   return result;
 };
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function availableDebuggingPort() {
+  const server = net.createServer();
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+  const port = server.address().port;
+  await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  return port;
+}
 
 async function settle(page) {
   await page.locator('#appLoader').waitFor({ state: 'hidden', timeout: 12000 }).catch(() => {});
@@ -169,7 +178,7 @@ async function inspect(context, name, route, allowedStatus = 200) {
       const requiresCheckoutLine = ['checkout', 'confirmation'].includes(name);
       if (record.status !== allowedStatus || record.scrollWidth > width + 1 || record.productNameOverflow.length || record.cartSummaryLayoutIssues.length || record.checkoutLayoutIssues.length || record.checkoutPaymentLayoutIssues.length || (requiresCheckoutLine && record.checkoutLineCount === 0) || record.brokenImages.length || record.errors.length || record.loaderVisible)
         report.failures.push({ name, width, reason: 'HTTP, desborde, imagen, JavaScript/CSP o loader; ver detalle de página.' });
-      if (['checkout', 'confirmation', 'order-details', 'cart'].includes(name)) {
+      if (['checkout', 'confirmation', 'order-details', 'cart', 'notifications', 'notification-transfer', 'notification-paid'].includes(name)) {
         const priorTheme = await page.locator('html').getAttribute('data-bs-theme');
         await page.locator('html').evaluate(element => element.setAttribute('data-bs-theme', 'dark'));
         await settle(page);
@@ -281,14 +290,37 @@ async function main() {
           await form.evaluate(element => { element.requestSubmit(); element.requestSubmit(); });
           assert.equal((await added).status(), 200);
           await page.waitForFunction(() => document.getElementById('cartCount').textContent === '1');
+          assert.equal(await page.locator('#floatingCartCount').innerText(), '1', 'Los dos contadores no coinciden.');
           assert.equal(additions, 1, 'El doble submit añadió más de una vez.');
           assert.equal(page.url(), catalogUrl, 'Se perdieron la ruta o los filtros.');
           const afterScroll = await page.evaluate(() => scrollY);
           assert.ok(Math.abs(afterScroll - scroll) <= 2, `Se perdió el desplazamiento: ${scroll} a ${afterScroll}.`);
           await page.locator('.toast.show').first().waitFor({ state: 'visible' });
           await page.waitForFunction(() => !document.querySelector('form[data-cart-add][data-pending]'));
+          let releaseOldCount;
+          let oldCountReady;
+          const countReady = new Promise(resolve => { oldCountReady = resolve; });
+          const countGate = new Promise(resolve => { releaseOldCount = resolve; });
+          const holdOldCount = async route => {
+            const response = await route.fetch();
+            oldCountReady();
+            await countGate;
+            await route.fulfill({ response });
+          };
+          if (width === 360) {
+            await page.route('**/Cart/Count', holdOldCount);
+            await page.evaluate(() => { window.__auditOldCartRead = window.bisuteriaUpdateCartCount(); });
+            await countReady;
+          }
           await Promise.all([page.waitForResponse(response => response.url().endsWith('/Cart/Add')), form.locator('button').click()]);
           await page.waitForFunction(() => document.getElementById('cartCount').textContent === '2');
+          if (width === 360) {
+            releaseOldCount();
+            await page.evaluate(() => window.__auditOldCartRead);
+            assert.equal(await page.locator('#cartCount').innerText(), '2', 'Una lectura antigua sobrescribió la adición confirmada.');
+            assert.equal(await page.locator('#floatingCartCount').innerText(), '2');
+            await page.unroute('**/Cart/Count', holdOldCount);
+          }
           const other = page.locator('form[data-cart-add]').filter({ has: page.locator(`input[name=ProductId][value="${process.env.AUDIT_SECOND_PRODUCT_ID}"]`) });
           for (let unit = 0; unit < 3; unit++) {
             const expected = unit < 2 ? 200 : 409;
@@ -298,12 +330,27 @@ async function main() {
             await page.waitForFunction(() => !document.querySelector('form[data-cart-add][data-pending]'));
           }
           assert.equal(await page.locator('#cartCount').innerText(), '4', 'El stock insuficiente modificó el contador.');
+          assert.equal(await page.locator('#floatingCartCount').innerText(), '4');
           assert.equal(page.url(), catalogUrl);
           await page.screenshot({ path: path.join(directory, `catalog-add-${width}.png`), fullPage: true, animations: 'disabled' });
-          const cartLink = page.locator('a.icon-btn[href="/Cart"]');
-          if (!(await cartLink.isVisible())) await page.locator('.navbar-toggler').click();
+          const geometry = await page.evaluate(() => {
+            const cart = document.querySelector('.floating-cart').getBoundingClientRect();
+            const whatsapp = document.querySelector('.whatsapp-float').getBoundingClientRect();
+            return { cart: { x: cart.x, bottom: cart.bottom, width: cart.width, height: cart.height }, whatsapp: { x: whatsapp.x, top: whatsapp.top, width: whatsapp.width, height: whatsapp.height }, innerWidth };
+          });
+          assert.ok(geometry.cart.bottom + 8 <= geometry.whatsapp.top, 'El carrito no está separado encima de WhatsApp.');
+          assert.ok(Math.abs(geometry.cart.x - geometry.whatsapp.x) < 1 && geometry.cart.width === geometry.cart.height && geometry.cart.width >= 44);
+          assert.ok(geometry.cart.x > geometry.innerWidth / 2, 'El carrito no está en el borde derecho.');
+          const cartLink = page.locator('.floating-cart');
           await Promise.all([page.waitForURL('**/Cart', { waitUntil: 'domcontentloaded' }), cartLink.click()]);
           assert.equal(await page.locator('.cart-item').count(), 2);
+          await page.locator('.cart-item').first().locator('input[name="Quantity"]').fill('3');
+          await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), page.locator('.cart-item').first().locator('form[action*="UpdateQuantity"] button[type="submit"]').click()]);
+          assert.equal(await page.locator('#floatingCartCount').innerText(), '5');
+          page.once('dialog', dialog => dialog.accept());
+          await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), page.locator('.cart-item').last().locator('form[action*="Remove"] button').click()]);
+          assert.equal(await page.locator('#cartCount').innerText(), '3');
+          assert.equal(await page.locator('#floatingCartCount').innerText(), '3');
           assert.deepEqual(pageErrors, [], 'Las adiciones rápidas produjeron errores JavaScript.');
         } finally { await shopping.close(); }
       }
@@ -348,6 +395,8 @@ async function main() {
         throw new Error(`Checkout no confirmó el pedido. URL: ${new URL(page.url()).pathname}; validación: ${clean(validation.join(' | ').trim() || 'sin mensaje visible')}`);
       }
       assert.equal(await page.locator('h1').innerText(), 'Solicitud recibida');
+      assert.equal(await page.locator('#cartCount').innerText(), '0');
+      assert.equal(await page.locator('#floatingCartCount').innerText(), '0');
       const orderUrl = new URL(page.url());
       guestOrderRoute = orderUrl.pathname + orderUrl.search;
       orderNumber = orderUrl.searchParams.get('orderNumber');
@@ -365,6 +414,121 @@ async function main() {
       assert.ok((await page.locator('body').innerText()).includes(orderNumber), 'El seguimiento de invitado no mostró el pedido autorizado.');
       assert.ok(!(await page.locator('body').innerText()).includes('Dirección ficticia de auditoría'), 'El seguimiento público expuso la dirección.');
       await page.close();
+    });
+
+    await runFlow('notificaciones-cliente-pedidos-pagos', async () => {
+      const member = await browser.newContext({ ignoreHTTPSErrors: true, locale: 'es-EC', reducedMotion: 'reduce' });
+      const manager = await browser.newContext({ ignoreHTTPSErrors: true, locale: 'es-EC', reducedMotion: 'reduce' });
+      try {
+        await login(member, 'Customer');
+        const page = await member.newPage();
+        const pageErrors = [];
+        page.on('pageerror', error => pageErrors.push(clean(error.message)));
+        await page.goto(base + '/Notifications', { waitUntil: 'domcontentloaded' });
+        assert.match(await page.locator('main').innerText(), /Todavía no tienes notificaciones/);
+        await page.goto(base + '/Catalog/Details?slug=audit-product', { waitUntil: 'domcontentloaded' });
+        await Promise.all([page.waitForURL('**/Cart', { waitUntil: 'domcontentloaded' }), page.locator('form[action*="Cart/Add"]:not([data-cart-add]) button[type="submit"]').click()]);
+        await page.goto(base + '/Checkout', { waitUntil: 'domcontentloaded' });
+        await page.locator('#CustomerName').fill('Cliente registrado ficticio');
+        await page.locator('#CustomerEmail').fill('customer@example.test');
+        await page.locator('#CustomerPhone').fill('2025550100');
+        await page.locator('input[name="DeliveryMethod"][value="Pickup"]').check();
+        await page.locator('input[name="PaymentMethod"][value="BankTransfer"]').check();
+        await page.getByRole('button', { name: 'Confirmar pedido' }).click();
+        await page.waitForURL('**/Checkout/Confirmation**', { waitUntil: 'domcontentloaded' });
+        const number = new URL(page.url()).searchParams.get('orderNumber');
+        assert.ok(number);
+        assert.equal(await page.locator('#floatingCartCount').innerText(), '0');
+        const recent = await (await member.request.get(base + '/Notifications/Recent')).json();
+        assert.equal(recent.unreadCount, 2);
+        const transfer = recent.items.find(item => item.title === 'Transferencia pendiente');
+        assert.ok(transfer);
+        for (const viewport of [{ width: 360, height: 640 }, { width: 1366, height: 900 }]) {
+          await page.setViewportSize(viewport);
+          const toggle = page.locator('#customerNotificationsToggle');
+          if (!(await toggle.isVisible())) await page.locator('.navbar-toggler').click();
+          await toggle.click();
+          await page.locator('[data-notification-recent-list] a').first().waitFor();
+          assert.match(await page.locator('#customerNotificationsMenu').innerText(), /Transferencia pendiente/);
+          const menuBounds = await page.locator('#customerNotificationsMenu').boundingBox();
+          assert.ok(menuBounds.x >= 0 && menuBounds.y >= 0 && menuBounds.x + menuBounds.width <= viewport.width + 1 && menuBounds.y + menuBounds.height <= viewport.height + 1, 'El menú de notificaciones no cabe en la pantalla.');
+          await page.screenshot({ path: path.join(directory, `notification-menu-${viewport.width}.png`), fullPage: false });
+          await page.keyboard.press('Escape');
+          await page.waitForFunction(() => document.getElementById('customerNotificationsToggle').getAttribute('aria-expanded') === 'false');
+        }
+        await page.goto(base + transfer.url, { waitUntil: 'domcontentloaded' });
+        assert.match(await page.locator('#notification-transfer-amount').innerText(), /10[.,]00/);
+        assert.match(await page.locator('#notification-post-deposit-balance').innerText(), /10[.,]00/);
+        assert.match(await page.locator('main').innerText(), /SOLO-PRUEBAS/);
+        await page.locator('form[data-notification-read] button').click();
+        await page.waitForFunction(() => !document.querySelector('form[data-notification-read]'));
+        assert.equal((await (await member.request.get(base + '/Notifications/Count')).json()).unreadCount, 1);
+        await inspect(member, 'notification-transfer', transfer.url);
+        await page.getByRole('link', { name: 'Enviar comprobante', exact: true }).click();
+        const proof = await page.locator('.order-number-badge').screenshot({ type: 'png', animations: 'disabled' });
+        await page.locator('input[name="proof"]').setInputFiles({ name: 'comprobante-cliente.png', mimeType: 'image/png', buffer: proof });
+        await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), page.getByRole('button', { name: 'Enviar comprobante', exact: true }).click()]);
+        assert.equal((await (await member.request.get(base + '/Notifications/Count')).json()).unreadCount, 3);
+        await login(manager, 'Owner');
+        const admin = await manager.newPage();
+        const adminRoute = base + '/Admin/Orders/Details?orderNumber=' + encodeURIComponent(number);
+        await admin.goto(adminRoute, { waitUntil: 'domcontentloaded' });
+        await Promise.all([admin.waitForNavigation({ waitUntil: 'domcontentloaded' }), admin.locator('form[action*="ReviewProof"] button[value="true"]').click()]);
+        await page.goto(base + transfer.url, { waitUntil: 'domcontentloaded' });
+        assert.match(await page.locator('#notification-transfer-amount').innerText(), /10[.,]00/);
+        assert.match(await page.locator('#notification-outstanding-balance').innerText(), /10[.,]00/);
+        await admin.locator('#paymentStatus').selectOption('Paid');
+        await Promise.all([admin.waitForNavigation({ waitUntil: 'domcontentloaded' }), admin.locator('form[action*="UpdatePayment"] button[type="submit"]').click()]);
+        for (const status of ['Preparing', 'Ready', 'Shipped', 'Delivered']) {
+          await admin.locator('#orderStatus').selectOption(status);
+          await Promise.all([admin.waitForNavigation({ waitUntil: 'domcontentloaded' }), admin.locator('form[action*="UpdateStatus"] button[type="submit"]').click()]);
+        }
+        await page.goto(base + transfer.url, { waitUntil: 'domcontentloaded' });
+        assert.match(await page.locator('#notification-transfer-amount').innerText(), /0[.,]00/);
+        assert.match(await page.locator('#notification-outstanding-balance').innerText(), /0[.,]00/);
+        const finalRecent = await (await member.request.get(base + '/Notifications/Recent')).json();
+        assert.ok(finalRecent.items.some(item => item.title === 'Pedido entregado'));
+        assert.ok(finalRecent.items.some(item => item.title === 'Pago completo confirmado'));
+        const request = page.waitForResponse(response => response.url().endsWith('/Notifications/Count'));
+        await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+        await request;
+        await page.waitForFunction(expected => document.getElementById('customerNotificationsToggle').getAttribute('aria-label').includes(String(expected)), finalRecent.unreadCount);
+        await inspect(member, 'notification-paid', transfer.url);
+        await inspect(member, 'notifications', '/Notifications');
+        await page.goto(base + '/Notifications', { waitUntil: 'domcontentloaded' });
+        let releaseReadAll;
+        let readAllStored;
+        const readAllGate = new Promise(resolve => { releaseReadAll = resolve; });
+        const readAllReady = new Promise(resolve => { readAllStored = resolve; });
+        const holdReadAll = async route => {
+          const response = await route.fetch();
+          readAllStored();
+          await readAllGate;
+          await route.fulfill({ response });
+        };
+        await page.route('**/Notifications/MarkAllRead', holdReadAll);
+        await page.locator('main form[data-notification-read-all] button').click();
+        await readAllReady;
+        let concurrentCountRequests = 0;
+        const countDuringWrite = request => { if (new URL(request.url()).pathname === '/Notifications/Count') concurrentCountRequests++; };
+        page.on('request', countDuringWrite);
+        await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+        await pause(150);
+        assert.equal(concurrentCountRequests, 0, 'El contador de notificaciones se consultó durante una escritura pendiente.');
+        releaseReadAll();
+        await page.waitForFunction(() => document.querySelector('[data-notification-unread-total]').textContent === '0');
+        page.off('request', countDuringWrite);
+        await page.unroute('**/Notifications/MarkAllRead', holdReadAll);
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        assert.equal((await (await member.request.get(base + '/Notifications/Count')).json()).unreadCount, 0);
+        const logoutFields = await page.locator('form[action*="Logout"]').evaluate(form => Object.fromEntries(new FormData(form)));
+        await member.request.post(base + '/Account/Logout', { form: logoutFields });
+        await login(member, 'Customer');
+        await page.goto(base + '/Notifications', { waitUntil: 'domcontentloaded' });
+        assert.equal((await (await member.request.get(base + '/Notifications/Count')).json()).unreadCount, 0, 'Cerrar sesión perdió el estado de lectura.');
+        assert.deepEqual(pageErrors, []);
+        await page.screenshot({ path: path.join(directory, 'notifications-all-read.png'), fullPage: true, animations: 'disabled' });
+      } finally { await member.close(); await manager.close(); }
     });
 
     for (const destination of [
@@ -476,13 +640,15 @@ async function main() {
       const { default: lighthouse } = await import('lighthouse');
       const chromeLauncher = await import('chrome-launcher');
       const executable = process.env.BROWSER_PATH || (process.platform === 'win32' ? 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe' : undefined);
-      const chrome = await chromeLauncher.launch({ chromePath: executable, chromeFlags: ['--headless=new', '--no-sandbox', '--ignore-certificate-errors', '--disable-dev-shm-usage'] });
+      // Edge puede no escribir DevTools en stderr: comprobar un puerto explícito evita depender de ese log.
+      const chrome = new chromeLauncher.Launcher({ chromePath: executable, port: await availableDebuggingPort(), chromeFlags: ['--headless=new', '--no-sandbox', '--ignore-certificate-errors', '--disable-dev-shm-usage'] });
       try {
+        await chrome.launch();
         const result = await lighthouse(base + '/', { port: chrome.port, output: ['json', 'html'], logLevel: 'error', onlyCategories: ['performance', 'accessibility', 'best-practices', 'seo'], maxWaitForLoad: 45000 });
         await fs.writeFile(path.join(directory, 'lighthouse-mobile.json'), result.report[0]);
         await fs.writeFile(path.join(directory, 'lighthouse-mobile.html'), result.report[1]);
         report.lighthouse = { lighthouseVersion: result.lhr.lighthouseVersion, fetchTime: result.lhr.fetchTime, environment: result.lhr.environment, configSettings: result.lhr.configSettings, categories: Object.fromEntries(Object.entries(result.lhr.categories).map(([key, category]) => [key, category.score === null ? null : Math.round(category.score * 100)])), runtimeError: result.lhr.runtimeError || null };
-      } finally { await chrome.kill(); }
+      } finally { chrome.kill(); }
     } catch (error) { report.lighthouse = { error: clean(error.message) }; report.failures.push({ name: 'lighthouse', reason: clean(error.message) }); }
   } finally { await browser.close(); }
 }
